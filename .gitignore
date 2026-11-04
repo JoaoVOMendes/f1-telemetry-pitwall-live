@@ -1,4 +1,7 @@
-# ambiente
+﻿# ambiente
+node_modules/
+dist/
+*.local
 .venv/
 venv/
 __pycache__/
