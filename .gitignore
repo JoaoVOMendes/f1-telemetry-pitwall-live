@@ -1,0 +1,21 @@
+# ambiente
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# segredos
+.env
+.credentials*
+
+# dados derivados (não versionar cache bruto)
+data/cache/
+*.mp3
+*.wav
+
+# ferramentas
+.vscode/
+.idea/

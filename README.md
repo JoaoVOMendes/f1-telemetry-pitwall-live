@@ -1,0 +1,116 @@
+# F1 Telemetry PitWall Live
+
+Dashboard de telemetria, live timing e estratégia de corrida de Fórmula 1 — estilo pit wall de equipe.
+Funciona **ao vivo** (dias de GP) e em **replay** (qualquer sessão de 1950 até hoje).
+
+**Versão da documentação:** 1.1 · **Atualizado em:** 2026-11-03 · **Estado:** documentação concluída, implementação não iniciada
+
+---
+
+## Mapa da documentação
+
+Leia nesta ordem. Em caso de conflito, o documento de cima vence.
+
+| # | Documento | Responde | Status |
+| :-- | :--- | :--- | :--- |
+| 1 | **`README.md`** (este) | Por onde começar, fatos canônicos | ✅ vigente |
+| 2 | [`PLANO_E_DECISOES.md`](PLANO_E_DECISOES.md) | O que entra no MVP, fases, decisões, experimentos | ✅ vigente |
+| 3 | [`ARQUITETURA_TECNICA.md`](ARQUITETURA_TECNICA.md) | Como cada risco é resolvido — contratos, código | ✅ vigente |
+| 4 | [`VIABILIDADE_E_FIDELIDADE.md`](VIABILIDADE_E_FIDELIDADE.md) | Fontes gratuitas, dois níveis de fidelidade | ✅ vigente |
+| 5 | [`RESULTADOS_EXPERIMENTOS.md`](RESULTADOS_EXPERIMENTOS.md) | O que foi medido, o que passou e o que falhou | ✅ vigente |
+| 6 | [`RESULTADOS_FASE1.md`](RESULTADOS_FASE1.md) | Replay engine e orçamento de erro medido | ✅ vigente |
+| 7 | [`ESBOCO_PROJETO.md`](ESBOCO_PROJETO.md) | Layout da tela, componentes e esqueleto de arquivos | ✅ vigente |
+| 8 | [`NOTES.md`](NOTES.md) | Visão geral e arquitetura de alto nível | ✅ vigente |
+| 9 | [`BRIEFING_ANTIGRAVITY.md`](BRIEFING_ANTIGRAVITY.md) | Origem do projeto, visão de produto | 📄 contexto |
+
+> **Atenção:** as versões de `NOTES.md` e `BRIEFING_ANTIGRAVITY.md` anteriores a 2026-11-03
+> descreviam SignalR, FastF1 e TTS como caminho crítico. Foram corrigidas na v1.1.
+
+---
+
+## Estado atual
+
+```text
+Documentação   ████████████████████ 100%
+Decisões       ██████████████░░░░░░  75%   4 abertas (aguardam você — PLANO §7)
+Fase 0         ████████████████████ 100%   contrato + clock + fixture
+Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
+Código         ████████████░░░░░░░░  60%
+Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
+Testes         ██████████████████░░  90%   59 passando, sem rede
+──────────────────────────────────────────
+PROJETO        ██████████░░░░░░░░░░  ~55%
+```
+
+Próximo passo: **Fase 2** — Timing Tower, status da pista e `fidelity`, com critério de pronto
+"gaps, pneus e setores batem com a fixture".
+
+---
+
+## Fatos canônicos
+
+Números medidos em 2026-11-03. Se algum documento divergir desta tabela, esta tabela está certa.
+
+| Fato | Valor |
+| :--- | :--- |
+| Cobertura Tier A (OpenF1) | 2023-02-23 → 2027-12-12 · **619 sessões** |
+| Telemetria medida | **5,6 Hz** (33.653 amostras/piloto/corrida) |
+| Cobertura Tier B (Jolpica) | 1950 → hoje |
+| Circuitos com geometria | **40** (`bacinger/f1-circuits`, MIT) |
+| FastF1 | **opcional** — exige assinatura F1TV desde a v3.9.0 |
+| Latência de rádio (CPU) | 1,5–2,5 s (`distil-small.en`) · 2,5–4 s (`small`) |
+| Taxa do WebSocket | **10 Hz** posição · telemetria sob demanda |
+| Fases | **0 a 6** + spike de SignalR |
+| Fixtures | **2** — OpenF1 México 2026 · Jolpica São Paulo 2021 |
+| Experimentos | **E-01 ✅** (0,14 s) · **E-02 ❌** (3 req/s) · **E-03 ⚠️** (p50 3,2 s) · E-04 resolvido |
+| Decisões registradas | **D-01 a D-17** (8 fechadas · 4 propostas · 1 revertida · 4 abertas) |
+| Rate limit da OpenF1 | **3 req/s por IP** · orçamento seguro **1 req/s** · cooldown ~2 s |
+| Custo do projeto | **R$ 0** |
+
+---
+
+## Stack
+
+| Camada | Tecnologia |
+| :--- | :--- |
+| Frontend | React + Vite + Tailwind CSS · Canvas · **uPlot** |
+| Backend | Python 3.12 · FastAPI · Uvicorn · WebSocket |
+| Dados Tier A | **OpenF1 API** (tempo real e histórico 2023+) |
+| Dados Tier B | **Jolpica** (Ergast) + **GeoJSON** de circuitos |
+| Áudio | `faster-whisper` (CPU) · Gemini 2.5 Flash |
+| Voz (fora do MVP) | Piper (local) |
+
+Ambiente verificado: Python 3.12.16, Node 24.12, ffmpeg, 27,9 GB RAM, 401 GB livres em `E:`.
+Sem GPU CUDA — Whisper roda em CPU com `int8`.
+
+---
+
+## Como começar
+
+O código existe e roda. Sem rede, sem GPU.
+
+```bash
+# 1. ambiente (já criado em .venv)
+E:\uv-python\cpython-3.12.16-windows-x86_64-none\python.exe -m venv .venv
+.venv\Scripts\python -m pip install pydantic numpy httpx pytest
+
+# 2. testes
+cd backend && ..\.venv\Scripts\python -m pytest
+
+# 3. inspecionar a fixture gravada
+..\.venv\Scripts\python -m tools.inspect --fixture ..\data\fixtures\mexico2026_r_20m.json.gz --at 1240
+
+# 4. gravar outra janela (usa ~1 req/s, respeitando o limite de 3/s)
+..\.venv\Scripts\python -m tools.record --session-key 11404 --minutes 3 --offset-min 40 --out ..\data\fixtures\outra.json.gz
+```
+
+Saída esperada do passo 3: 22 pilotos, tier A, setores `derived`, 22 carros com coordenadas.
+
+---
+
+## Convenções
+
+- **Idioma:** documentação e UI em PT-BR; código, variáveis e commits em inglês.
+- **Fidelidade declarada:** toda sessão carrega `fidelity.tier` (A ou B). A UI nunca finge que o Tier B tem GPS.
+- **Uso pessoal e local.** Sem deploy público, sem redistribuição de áudio de rádio.
+- **Nenhuma fase começa** antes de o experimento da sua dependência estar concluído (PLANO §3).
