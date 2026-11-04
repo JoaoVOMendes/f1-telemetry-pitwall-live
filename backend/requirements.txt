@@ -1,0 +1,17 @@
+# Dependências do backend — instalar com:
+#   python -m pip install -r requirements.txt
+# Python 3.12 (o projeto não roda em 3.14: wheels de ctranslate2/numpy não batem)
+
+pydantic>=2.14
+numpy>=2.3
+httpx>=0.28
+fastapi>=0.162
+uvicorn>=0.54
+websockets>=17.0
+
+# desenvolvimento
+pytest>=8.4
+pytest-cov>=6.0
+
+# Fase 5 (rádio) — descomentar quando chegar lá
+# faster-whisper>=1.2

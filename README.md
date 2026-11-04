@@ -13,6 +13,7 @@ Leia nesta ordem. Em caso de conflito, o documento de cima vence.
 
 | # | Documento | Responde | Status |
 | :-- | :--- | :--- | :--- |
+| 0 | **[`AGENTS.md`](AGENTS.md)** | Regras para agentes, como rodar, próxima tarefa | ✅ vigente |
 | 1 | **`README.md`** (este) | Por onde começar, fatos canônicos | ✅ vigente |
 | 2 | [`PLANO_E_DECISOES.md`](PLANO_E_DECISOES.md) | O que entra no MVP, fases, decisões, experimentos | ✅ vigente |
 | 3 | [`ARQUITETURA_TECNICA.md`](ARQUITETURA_TECNICA.md) | Como cada risco é resolvido — contratos, código | ✅ vigente |
@@ -98,9 +99,9 @@ Sem GPU CUDA — Whisper roda em CPU com `int8`.
 O código existe e roda. Sem rede, sem GPU.
 
 ```bash
-# 1. ambiente (já criado em .venv)
-E:\uv-python\cpython-3.12.16-windows-x86_64-none\python.exe -m venv .venv
-.venv\Scripts\python -m pip install pydantic numpy httpx pytest
+# 1. ambiente (Python 3.12 — não use o 3.14 do PATH)
+python -m venv .venv
+.venv\Scripts\python -m pip install -r backend\requirements.txt
 
 # 2. testes
 cd backend && ..\.venv\Scripts\python -m pytest
