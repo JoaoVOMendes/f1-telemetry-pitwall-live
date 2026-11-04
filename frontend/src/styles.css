@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #0b0e14;
+  --color-panel: #121722;
+  --color-panel2: #161c28;
+  --color-line: #222b3a;
+  --color-ink: #e6edf3;
+  --color-muted: #8b98a9;
+  --color-dim: #5b677a;
+  --color-best: #b967ff;
+  --color-personal: #2ecc71;
+  --color-warn: #ffd166;
+  --color-danger: #ff4d4d;
+  --color-cyan: #27f4d2;
+  --font-num: "Consolas", ui-monospace, monospace;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--color-bg);
+  color: var(--color-ink);
+  font-family: "Segoe UI", system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.num {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+}
+
+.panel {
+  background: var(--color-panel);
+  border: 1px solid var(--color-line);
+  border-radius: 10px;
+}
+
+.grid-app {
+  display: grid;
+  grid-template-columns: 300px 1fr 260px;
+  grid-template-rows: 62px 1fr;
+  grid-template-areas:
+    "top top top"
+    "tower map eng";
+  gap: 12px;
+  padding: 12px;
+  height: 100vh;
+  box-sizing: border-box;
+}

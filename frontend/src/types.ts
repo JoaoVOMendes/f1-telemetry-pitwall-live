@@ -1,0 +1,66 @@
+export interface Driver {
+  number: number;
+  code: string;
+  name: string;
+  team: string;
+  color: string;
+}
+
+export interface SessionMeta {
+  session_key: number;
+  year: number;
+  circuit: string;
+  session_name: string;
+  date_start: string;
+  tier: "A" | "B";
+}
+
+export interface Fidelity {
+  tier: "A" | "B";
+  sectors: "exact" | "derived" | "none";
+  telemetry_hz: number;
+  radio: boolean;
+  drs: boolean;
+  tyre: boolean;
+}
+
+export type SectorState = "best" | "personal" | "slower" | "running" | "none";
+
+export interface CarPos {
+  n: number;
+  x: number;
+  y: number;
+  p: number;
+  pit: 0 | 1;
+  drs: number;
+}
+
+export interface TowerRow {
+  n: number;
+  code: string;
+  pos: number | null;
+  gap_leader: number | null;
+  gap_ahead: number | null;
+  lap: number;
+  compound: "S" | "M" | "H" | "I" | "W" | null;
+  tyre_age: number;
+  last_lap: number | null;
+  sectors: (number | null)[];
+  sector_state: SectorState[];
+  in_pit: 0 | 1;
+  status: "RUN" | "OUT" | "DNS" | "DSQ";
+}
+
+export interface Track {
+  circuit: string;
+  length_m: number;
+  splits_m: number[];
+  drs_zones: number[][];
+  xy: [number, number][];
+}
+
+export type ServerMsg =
+  | { kind: "hello"; t: number; session: SessionMeta; roster: Driver[]; track: unknown; fidelity: Fidelity }
+  | { kind: "clock"; t: number; rate: number; playing: boolean }
+  | { kind: "positions"; t: number; cars: CarPos[] }
+  | { kind: "timing"; t: number; rows: TowerRow[] };

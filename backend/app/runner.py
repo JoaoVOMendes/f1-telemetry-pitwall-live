@@ -90,6 +90,7 @@ class Runner:
         self.cursor = 0
         self.stats = RunnerStats()
         self._last_timing = -1e9
+        self._last_positions: list[CarPos] = []
         self.seek(t_start)          # reconstrói o estado até o ponto de partida
 
     # -- ciclo de vida ---------------------------------------------
@@ -145,6 +146,16 @@ class Runner:
             ),
         )
 
+    def snapshot_messages(self) -> list[Any]:
+        """Estado atual, para um cliente que acabou de conectar não esperar o próximo tick."""
+        now = self.clock.now()
+        out: list[Any] = []
+        if self._last_positions:
+            out.append(Positions(t=now, cars=list(self._last_positions)))
+        rows = [TowerRow(**r.model_dump()) for r in self.tower.snapshot(now=now)]
+        out.append(Timing(t=now, rows=rows))
+        return out
+
     def _progress(self, x: float, y: float) -> float:
         if self.track is None:
             return 0.0
@@ -160,16 +171,13 @@ class Runner:
             self.tower.feed(e)
             self.stats.events_emitted += 1
             if e.kind == "positions":
-                out.append(
-                    Positions(
-                        t=e.t,
-                        cars=[
-                            CarPos(n=c["n"], x=c["x"], y=c["y"],
-                                   p=self._progress(c["x"], c["y"]))
-                            for c in e.payload
-                        ],
-                    )
-                )
+                cars = [
+                    CarPos(n=c["n"], x=c["x"], y=c["y"],
+                           p=self._progress(c["x"], c["y"]))
+                    for c in e.payload
+                ]
+                self._last_positions = cars
+                out.append(Positions(t=e.t, cars=cars))
 
         now = self.clock.now()
         if now - self._last_timing >= self.TIMING_EVERY:

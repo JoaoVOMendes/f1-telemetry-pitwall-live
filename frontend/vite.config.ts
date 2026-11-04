@@ -1,0 +1,17 @@
+import { defineConfig } from "vite";
+import react from "@vitejs/plugin-react";
+import tailwindcss from "@tailwindcss/vite";
+
+const BACKEND = process.env.PITWALL_BACKEND ?? "http://127.0.0.1:8000";
+
+export default defineConfig({
+  plugins: [react(), tailwindcss()],
+  server: {
+    port: 5174,
+    proxy: {
+      "/ws": { target: BACKEND.replace("http", "ws"), ws: true },
+      "/track": { target: BACKEND, changeOrigin: true },
+      "/health": { target: BACKEND, changeOrigin: true },
+    },
+  },
+});

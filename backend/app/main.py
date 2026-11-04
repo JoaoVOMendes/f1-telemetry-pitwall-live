@@ -22,9 +22,12 @@ from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter
 
 from .contracts import ClientMsg, Pause, Play, Rate, Seek
+from .health import HealthMonitor
+from .logging import get_logger
 from .runner import Runner
 
 _CLIENT = TypeAdapter(ClientMsg)
+log = get_logger("server")
 
 DEFAULT_FIXTURE = (
     Path(__file__).resolve().parents[2]
@@ -102,19 +105,26 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
     async def lifespan(_app: FastAPI):
         runner.play()
         hub.start()
+        log.info("sessão carregada: %s %s · %d pilotos · %d eventos",
+                 runner.fixture.session["circuit"], runner.fixture.session["year"],
+                 len(runner.roster), len(runner.events))
         try:
             yield
         finally:
             await hub.stop()
+            log.info("servidor encerrado")
 
     app = FastAPI(title="F1 PitWall Live", version="0.1.0", lifespan=lifespan)
     app.state.runner = runner
     app.state.hub = hub
+    app.state.health = HealthMonitor()
 
     @app.get("/health")
     async def health() -> JSONResponse:
         state = runner.state()
         state["clients"] = len(hub.queues)
+        state["sources"] = [s.model_dump() for s in app.state.health.snapshot()]
+        state["degraded"] = app.state.health.is_degraded()
         return JSONResponse(state)
 
     @app.get("/")
@@ -126,13 +136,25 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             "hint": "conecte no WebSocket para receber o contrato",
         })
 
+    @app.get("/track")
+    async def track() -> JSONResponse:
+        """Centroline em metros — o cliente desenha e projeta localmente."""
+        if runner.track is None:
+            return JSONResponse({"error": "sem traçado para este circuito"}, status_code=404)
+        return JSONResponse(runner.track.to_dict())
+
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
         await ws.accept()
         q = hub.subscribe()
+        log.info("cliente conectado (%d no total)", len(hub.queues))
         sender: asyncio.Task | None = None
         try:
             await ws.send_json(runner.hello().model_dump(mode="json"))
+            for msg in runner.snapshot_messages():
+                await ws.send_json(msg.model_dump(mode="json"))
+            await ws.send_json({"kind": "clock", "t": round(runner.clock.now(), 3),
+                                "rate": runner.clock.rate, "playing": runner.clock.playing})
 
             async def _sender() -> None:
                 while True:

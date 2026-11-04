@@ -66,6 +66,25 @@ def client(fixture_path):
         yield c
 
 
+def _handshake(ws) -> dict:
+    """Consome hello + snapshot inicial e devolve a mensagem de hello."""
+    hello = ws.receive_json()
+    assert hello["kind"] == "hello"
+    # depois do hello vem: positions?, timing, clock
+    for _ in range(10):
+        if ws.receive_json()["kind"] == "clock":
+            return hello
+    pytest.fail("handshake não terminou")
+
+
+def _next_clock(ws) -> dict:
+    for _ in range(40):
+        m = ws.receive_json()
+        if m["kind"] == "clock":
+            return m
+    pytest.fail("sem mensagem de clock")
+
+
 def test_root_endpoint(client):
     r = client.get("/")
     assert r.status_code == 200
@@ -80,6 +99,12 @@ def test_health_reports_session(client):
     assert body["circuit"] == "Testelândia"
     assert body["events_total"] > 0
     assert body["playing"] is True
+    assert "sources" in body
+
+
+def test_track_endpoint_without_track(client):
+    r = client.get("/track")
+    assert r.status_code == 404
 
 
 def test_websocket_sends_hello(client):
@@ -91,60 +116,50 @@ def test_websocket_sends_hello(client):
         assert msg["fidelity"]["tier"] == "A"
 
 
+def test_websocket_sends_snapshot_on_connect(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()                 # hello
+        kinds = set()
+        for _ in range(12):
+            kinds.add(ws.receive_json()["kind"])
+            if "clock" in kinds:
+                break
+        assert "timing" in kinds          # estado imediato, sem esperar tick
+
+
 def test_websocket_streams_positions(client):
     with client.websocket_connect("/ws") as ws:
-        ws.receive_json()          # hello
+        _handshake(ws)
         deadline = time.time() + 5
-        seen = set()
         while time.time() < deadline:
             msg = ws.receive_json()
-            seen.add(msg["kind"])
-            if "positions" in seen:
-                assert all("x" in c and "y" in c for c in msg["cars"])
-                break
-        assert "positions" in seen
+            if msg["kind"] == "positions":
+                assert all("x" in c and "y" in c and "p" in c for c in msg["cars"])
+                return
+        pytest.fail("nenhuma posição recebida")
 
 
 def test_websocket_pause_command(client):
     with client.websocket_connect("/ws") as ws:
-        ws.receive_json()
+        _handshake(ws)
         ws.send_json({"kind": "pause"})
-        for _ in range(20):
-            msg = ws.receive_json()
-            if msg["kind"] == "clock":
-                assert msg["playing"] is False
-                return
-        pytest.fail("nenhuma mensagem de clock recebida")
+        assert _next_clock(ws)["playing"] is False
 
 
 def test_websocket_seek_command(client):
     with client.websocket_connect("/ws") as ws:
-        ws.receive_json()
+        _handshake(ws)
         ws.send_json({"kind": "seek", "t": 5.0})
-        for _ in range(20):
-            msg = ws.receive_json()
-            if msg["kind"] == "clock":
-                assert msg["t"] == pytest.approx(5.0, abs=1.0)
-                return
-        pytest.fail("seek não confirmado")
+        assert _next_clock(ws)["t"] == pytest.approx(5.0, abs=1.0)
 
 
 def test_unknown_command_is_ignored(client):
     with client.websocket_connect("/ws") as ws:
-        ws.receive_json()
-
-        def next_clock():
-            for _ in range(40):
-                m = ws.receive_json()
-                if m["kind"] == "clock":
-                    return m
-            pytest.fail("sem mensagem de clock")
-
+        _handshake(ws)
         ws.send_json({"kind": "nao_existe"})
-        assert next_clock()["rate"] == pytest.approx(1.0)   # nada mudou
-
+        assert _next_clock(ws)["rate"] == pytest.approx(1.0)
         ws.send_json({"kind": "rate", "x": 4})
-        assert next_clock()["rate"] == pytest.approx(4.0)
+        assert _next_clock(ws)["rate"] == pytest.approx(4.0)
 
 
 def test_timing_has_rows(client):
@@ -155,7 +170,6 @@ def test_timing_has_rows(client):
             msg = ws.receive_json()
             if msg["kind"] == "timing":
                 assert len(msg["rows"]) == 2
-                codes = {r["code"] for r in msg["rows"]}
-                assert codes == {"VER", "LEC"}
+                assert {r["code"] for r in msg["rows"]} == {"VER", "LEC"}
                 return
         pytest.fail("nenhuma mensagem de timing recebida")

@@ -21,6 +21,7 @@ Leia nesta ordem. Em caso de conflito, o documento de cima vence.
 | 6 | [`RESULTADOS_FASE1.md`](RESULTADOS_FASE1.md) | Replay engine e orçamento de erro medido | ✅ vigente |
 | 7 | [`RESULTADOS_FASE2.md`](RESULTADOS_FASE2.md) | Timing Tower e consistência de gaps | ✅ vigente |
 | 8 | [`RESULTADOS_FASE3.md`](RESULTADOS_FASE3.md) | Traçado, progresso e validação geométrica | ✅ vigente |
+| 9 | [`RESULTADOS_FASE4.md`](RESULTADOS_FASE4.md) | Frontend, servidor, CI e saúde das fontes | ✅ vigente |
 | 7 | [`ESBOCO_PROJETO.md`](ESBOCO_PROJETO.md) | Layout da tela, componentes e esqueleto de arquivos | ✅ vigente |
 | 8 | [`NOTES.md`](NOTES.md) | Visão geral e arquitetura de alto nível | ✅ vigente |
 | 9 | [`BRIEFING_ANTIGRAVITY.md`](BRIEFING_ANTIGRAVITY.md) | Origem do projeto, visão de produto | 📄 contexto |
@@ -39,10 +40,11 @@ Fase 0         ████████████████████ 100%
 Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
 Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
 Servidor       ████████████████████ 100%   FastAPI + /ws + /health (app rodando)
-Fase 3         ████████████░░░░░░░░  60%   traçado + progresso ✅ · mapa/UI pendente
+Frontend       ████████████████░░░░  80%   tower + mapa + top bar (React)
+Fase 3         ████████████████░░░░  80%   traçado ✅ · mapa ✅ · comparativo pendente
 Código         ████████████░░░░░░░░  60%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   107 passando, sem rede
+Testes         ██████████████████░░  90%   130 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ██████████░░░░░░░░░░  ~55%
 ```
