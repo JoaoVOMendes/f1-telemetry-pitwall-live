@@ -1,0 +1,150 @@
+"""Runner de sessão — liga fixture → relógio → torre → mensagens do contrato.
+
+É o coração do servidor: um único objeto compartilhado por todos os clientes
+(o app é local e de usuário único — ver D-10).
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+from .clock import ReplayClock
+from .contracts import (
+    CarPos,
+    Fidelity,
+    Hello,
+    Positions,
+    SessionMeta,
+    Timing,
+    TowerRow,
+)
+from .domain.roster import build_roster
+from .domain.tower import Tower
+from .fixture import Fixture
+from .sources.replay import ReplaySource
+
+
+@dataclass
+class RunnerStats:
+    events_emitted: int = 0
+    messages_sent: int = 0
+    started_at: float = field(default_factory=time.time)
+
+
+class Runner:
+    """Estado vivo de uma sessão em replay."""
+
+    TICK = 0.05                 # granularidade do loop de emissão (s)
+    TIMING_EVERY = 0.5          # a torre não precisa de 5 Hz
+
+    def __init__(self, fixture_path: str | Path, speed: float = 1.0,
+                 start: float | None = None) -> None:
+        self.fixture = Fixture.load(fixture_path)
+        self.source = ReplaySource(self.fixture, hz=5.0)
+        self.events = self.source.timeline()
+        self.roster = build_roster(self.fixture.frame("drivers"))
+        self.tower = Tower(self.roster)
+
+        first = self.events[0].t if self.events else 0.0
+        window_start, _ = self.fixture.span()
+        # começa onde há movimento de pista, não no primeiro evento da sessão
+        t_start = start if start is not None else max(first, window_start)
+
+        self.clock = ReplayClock(start=t_start, rate=speed)
+        self.cursor = 0
+        self.stats = RunnerStats()
+        self._last_timing = -1e9
+        self.seek(t_start)          # reconstrói o estado até o ponto de partida
+
+    # -- ciclo de vida ---------------------------------------------
+    def play(self) -> None:
+        self.clock.play()
+
+    def pause(self) -> None:
+        self.clock.pause()
+
+    def seek(self, t: float) -> None:
+        """Reposiciona o replay reconstruindo o estado até `t`."""
+        t = max(0.0, float(t))
+        self.cursor = 0
+        self.tower = Tower(self.roster)
+        for e in self.events:
+            if e.t > t:
+                break
+            self.tower.feed(e)
+            self.cursor += 1
+        self.clock.seek(t)
+        self.stats.events_emitted = self.cursor
+
+    def set_rate(self, x: float) -> None:
+        self.clock.set_rate(x)
+
+    # -- mensagens --------------------------------------------------
+    def hello(self) -> Hello:
+        s = self.fixture.session
+        return Hello(
+            t=self.clock.now(),
+            session=SessionMeta(
+                session_key=s["session_key"],
+                year=s["year"],
+                circuit=s["circuit"],
+                session_name=s["session_name"],
+                date_start=s["date_start"],
+                tier="A",
+            ),
+            roster=list(self.roster.values()),
+            track=None,
+            fidelity=Fidelity(
+                tier="A", sectors="derived", telemetry_hz=5.6,
+                radio=True, drs=True, tyre=True,
+            ),
+        )
+
+    def step(self) -> list[Any]:
+        """Emite o que estiver no passado do relógio. Retorna mensagens do contrato."""
+        out: list[Any] = []
+        cursor, batch = self.source.emit_until(self.clock, self.cursor)
+        self.cursor = cursor
+
+        for e in batch:
+            self.tower.feed(e)
+            self.stats.events_emitted += 1
+            if e.kind == "positions":
+                out.append(
+                    Positions(
+                        t=e.t,
+                        cars=[
+                            CarPos(n=c["n"], x=c["x"], y=c["y"], p=0.0)
+                            for c in e.payload
+                        ],
+                    )
+                )
+
+        now = self.clock.now()
+        if now - self._last_timing >= self.TIMING_EVERY:
+            self._last_timing = now
+            rows = [
+                TowerRow(**r.model_dump())
+                for r in self.tower.snapshot(now=now)
+            ]
+            out.append(Timing(t=now, rows=rows))
+        return out
+
+    @property
+    def finished(self) -> bool:
+        return self.cursor >= len(self.events)
+
+    def state(self) -> dict[str, Any]:
+        return {
+            "playing": self.clock.playing,
+            "rate": self.clock.rate,
+            "t": round(self.clock.now(), 3),
+            "events_total": len(self.events),
+            "events_emitted": self.stats.events_emitted,
+            "finished": self.finished,
+            "drivers": len(self.roster),
+            "circuit": self.fixture.session["circuit"],
+        }

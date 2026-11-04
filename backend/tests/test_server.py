@@ -1,0 +1,161 @@
+from __future__ import annotations
+
+import gzip
+import json
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.main import create_app
+
+T0 = datetime(2026, 11, 1, 20, 0, 0, tzinfo=timezone.utc)
+
+
+def _iso(s: float) -> str:
+    return (T0 + timedelta(seconds=s)).isoformat()
+
+
+@pytest.fixture()
+def fixture_path(tmp_path) -> Path:
+    doc = {
+        "session": {"session_key": 7, "year": 2026, "circuit": "Testelândia",
+                    "session_name": "Race", "date_start": T0.isoformat()},
+        "window": {"from": _iso(0), "to": _iso(30)},
+        "endpoints": {
+            "drivers": [
+                {"driver_number": 1, "name_acronym": "VER", "full_name": "Max",
+                 "team_name": "Red Bull Racing"},
+                {"driver_number": 16, "name_acronym": "LEC", "full_name": "Charles",
+                 "team_name": "Ferrari"},
+            ],
+            "location": [
+                {"driver_number": 1, "date": _iso(i * 0.2), "x": float(i * 10), "y": 0.0}
+                for i in range(50)
+            ] + [
+                {"driver_number": 16, "date": _iso(i * 0.2), "x": float(i * 11), "y": 5.0}
+                for i in range(50)
+            ],
+            "position": [
+                {"driver_number": 1, "date": _iso(0), "position": 1},
+                {"driver_number": 16, "date": _iso(0), "position": 2},
+            ],
+            "intervals": [
+                {"driver_number": 1, "date": _iso(0), "interval": 0.0, "gap_to_leader": 0.0},
+                {"driver_number": 16, "date": _iso(0), "interval": 2.5, "gap_to_leader": 2.5},
+            ],
+            "stints": [{"driver_number": 1, "lap_start": 1, "lap_end": 5, "compound": "MEDIUM"}],
+            "laps": [{"driver_number": 1, "lap_number": 3, "date_start": _iso(0),
+                      "lap_duration": 70.0, "duration_sector_1": 25.0,
+                      "duration_sector_2": 25.0, "duration_sector_3": 20.0}],
+            "weather": [], "race_control": [], "team_radio": [], "pit": [], "car_data": [],
+        },
+    }
+    p = tmp_path / "fx.json.gz"
+    with gzip.open(p, "wt", encoding="utf-8") as fh:
+        json.dump(doc, fh)
+    return p
+
+
+@pytest.fixture()
+def client(fixture_path):
+    app = create_app(fixture_path, speed=1.0)
+    with TestClient(app) as c:
+        yield c
+
+
+def test_root_endpoint(client):
+    r = client.get("/")
+    assert r.status_code == 200
+    assert r.json()["ws"] == "/ws"
+
+
+def test_health_reports_session(client):
+    r = client.get("/health")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["drivers"] == 2
+    assert body["circuit"] == "Testelândia"
+    assert body["events_total"] > 0
+    assert body["playing"] is True
+
+
+def test_websocket_sends_hello(client):
+    with client.websocket_connect("/ws") as ws:
+        msg = ws.receive_json()
+        assert msg["kind"] == "hello"
+        assert msg["session"]["circuit"] == "Testelândia"
+        assert len(msg["roster"]) == 2
+        assert msg["fidelity"]["tier"] == "A"
+
+
+def test_websocket_streams_positions(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()          # hello
+        deadline = time.time() + 5
+        seen = set()
+        while time.time() < deadline:
+            msg = ws.receive_json()
+            seen.add(msg["kind"])
+            if "positions" in seen:
+                assert all("x" in c and "y" in c for c in msg["cars"])
+                break
+        assert "positions" in seen
+
+
+def test_websocket_pause_command(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"kind": "pause"})
+        for _ in range(20):
+            msg = ws.receive_json()
+            if msg["kind"] == "clock":
+                assert msg["playing"] is False
+                return
+        pytest.fail("nenhuma mensagem de clock recebida")
+
+
+def test_websocket_seek_command(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        ws.send_json({"kind": "seek", "t": 5.0})
+        for _ in range(20):
+            msg = ws.receive_json()
+            if msg["kind"] == "clock":
+                assert msg["t"] == pytest.approx(5.0, abs=1.0)
+                return
+        pytest.fail("seek não confirmado")
+
+
+def test_unknown_command_is_ignored(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+
+        def next_clock():
+            for _ in range(40):
+                m = ws.receive_json()
+                if m["kind"] == "clock":
+                    return m
+            pytest.fail("sem mensagem de clock")
+
+        ws.send_json({"kind": "nao_existe"})
+        assert next_clock()["rate"] == pytest.approx(1.0)   # nada mudou
+
+        ws.send_json({"kind": "rate", "x": 4})
+        assert next_clock()["rate"] == pytest.approx(4.0)
+
+
+def test_timing_has_rows(client):
+    with client.websocket_connect("/ws") as ws:
+        ws.receive_json()
+        deadline = time.time() + 5
+        while time.time() < deadline:
+            msg = ws.receive_json()
+            if msg["kind"] == "timing":
+                assert len(msg["rows"]) == 2
+                codes = {r["code"] for r in msg["rows"]}
+                assert codes == {"VER", "LEC"}
+                return
+        pytest.fail("nenhuma mensagem de timing recebida")

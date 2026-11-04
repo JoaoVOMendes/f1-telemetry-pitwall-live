@@ -37,9 +37,10 @@ Decisões       ██████████████░░░░░░  75
 Fase 0         ████████████████████ 100%   contrato + clock + fixture
 Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
 Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
+Servidor       ████████████████████ 100%   FastAPI + /ws + /health (app rodando)
 Código         ████████████░░░░░░░░  60%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   86 passando, sem rede
+Testes         ██████████████████░░  90%   94 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ██████████░░░░░░░░░░  ~55%
 ```
@@ -102,7 +103,11 @@ cd backend && ..\.venv\Scripts\python -m pytest
 # 3. inspecionar a fixture gravada
 ..\.venv\Scripts\python -m tools.inspect --fixture ..\data\fixtures\mexico2026_r_20m.json.gz --at 1240
 
-# 4. gravar outra janela (usa ~1 req/s, respeitando o limite de 3/s)
+# 4. subir o servidor
+..\.venv\Scripts\python -m uvicorn app.main:app --port 8000
+#    http://127.0.0.1:8000/health  ·  ws://127.0.0.1:8000/ws
+
+# 5. gravar outra janela (usa ~1 req/s, respeitando o limite de 3/s)
 ..\.venv\Scripts\python -m tools.record --session-key 11404 --minutes 3 --offset-min 40 --out ..\data\fixtures\outra.json.gz
 ```
 
