@@ -151,7 +151,7 @@ Reordenado por **risco**, não por funcionalidade. Cada fase tem critério de pr
 | **0** | Contrato de dados, `Clock`, `TimeSeries`, fixture gravada | `pytest` verde sem acesso à rede | ✅ **concluída** (40 testes) |
 | **1** | Dois adapters de replay (OpenF1 Tier A / Jolpica Tier B) + CLI no ritmo correto | 1 volta de Interlagos reproduzida ponta a ponta | ✅ **concluída** (deriva 0,03%) |
 | **2** | Timing Tower + status bar + `fidelity` | Gaps, pneus e setores batem com a fixture | ✅ **concluída** (86 testes) |
-| **3** | Track Builder (GeoJSON + Procrustes), mapa 2D, comparativo | 60 fps estáveis, carro sobre o traçado | Fase 1 |
+| **3** | Track Builder, mapa 2D, comparativo | 60 fps estáveis, carro sobre o traçado | 🟡 **backend ✅** · UI pendente |
 | **4** | Ingestão ao vivo OpenF1 em 0,5 Hz (D-17) | Troca só a implementação do `Clock`; app idêntico | D-17 |
 | **5** | Pipeline de rádio (sem voz) | 1 rádio traduzido em < 4 s, zero alucinação | E-03 |
 | **6** | Estratégia + Engenheiro IA | Premissas visíveis na UI | Fase 3 |

@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,10 +21,12 @@ from .contracts import (
     Positions,
     SessionMeta,
     Timing,
+    TrackMeta,
     TowerRow,
 )
 from .domain.roster import build_roster
 from .domain.tower import Tower
+from .domain.track import Track
 from .fixture import Fixture
 from .sources.replay import ReplaySource
 
@@ -32,6 +36,33 @@ class RunnerStats:
     events_emitted: int = 0
     messages_sent: int = 0
     started_at: float = field(default_factory=time.time)
+
+
+def _slug(name: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "_", name.lower()).strip("_")
+
+
+def _load_track(fixture_path: str | Path, circuit: str) -> Track | None:
+    """Procura `data/tracks/<circuito>.json`. Sem traçado, o mapa roda sem `p`."""
+    env = os.environ.get("PITWALL_TRACK")
+    if env:
+        p = Path(env)
+        return Track.load(p) if p.exists() else None
+
+    data_dir = Path(fixture_path).resolve().parents[1]
+    tracks = data_dir / "tracks"
+    cand = tracks / f"{_slug(circuit)}.json"
+    if cand.exists():
+        return Track.load(cand)
+    if tracks.is_dir():
+        for f in tracks.glob("*.json"):
+            try:
+                t = Track.load(f)
+            except Exception:
+                continue
+            if t.circuit.lower() == circuit.lower():
+                return t
+    return None
 
 
 class Runner:
@@ -47,6 +78,8 @@ class Runner:
         self.events = self.source.timeline()
         self.roster = build_roster(self.fixture.frame("drivers"))
         self.tower = Tower(self.roster)
+        self.track = _load_track(fixture_path, self.fixture.session["circuit"])
+        self.units_to_m = 0.1      # unidades OpenF1 → metros (validado no E-01)
 
         first = self.events[0].t if self.events else 0.0
         window_start, _ = self.fixture.span()
@@ -96,12 +129,26 @@ class Runner:
                 tier="A",
             ),
             roster=list(self.roster.values()),
-            track=None,
+            track=(
+                TrackMeta(
+                    circuit=self.track.circuit,
+                    length_m=self.track.length_m,
+                    splits_m=list(self.track.splits_m),
+                    drs_zones=[list(z) for z in self.track.drs_zones],
+                )
+                if self.track
+                else None
+            ),
             fidelity=Fidelity(
                 tier="A", sectors="derived", telemetry_hz=5.6,
                 radio=True, drs=True, tyre=True,
             ),
         )
+
+    def _progress(self, x: float, y: float) -> float:
+        if self.track is None:
+            return 0.0
+        return self.track.progress(x * self.units_to_m, y * self.units_to_m)
 
     def step(self) -> list[Any]:
         """Emite o que estiver no passado do relógio. Retorna mensagens do contrato."""
@@ -117,7 +164,8 @@ class Runner:
                     Positions(
                         t=e.t,
                         cars=[
-                            CarPos(n=c["n"], x=c["x"], y=c["y"], p=0.0)
+                            CarPos(n=c["n"], x=c["x"], y=c["y"],
+                                   p=self._progress(c["x"], c["y"]))
                             for c in e.payload
                         ],
                     )

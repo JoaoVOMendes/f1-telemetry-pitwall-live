@@ -20,6 +20,7 @@ Leia nesta ordem. Em caso de conflito, o documento de cima vence.
 | 5 | [`RESULTADOS_EXPERIMENTOS.md`](RESULTADOS_EXPERIMENTOS.md) | O que foi medido, o que passou e o que falhou | ✅ vigente |
 | 6 | [`RESULTADOS_FASE1.md`](RESULTADOS_FASE1.md) | Replay engine e orçamento de erro medido | ✅ vigente |
 | 7 | [`RESULTADOS_FASE2.md`](RESULTADOS_FASE2.md) | Timing Tower e consistência de gaps | ✅ vigente |
+| 8 | [`RESULTADOS_FASE3.md`](RESULTADOS_FASE3.md) | Traçado, progresso e validação geométrica | ✅ vigente |
 | 7 | [`ESBOCO_PROJETO.md`](ESBOCO_PROJETO.md) | Layout da tela, componentes e esqueleto de arquivos | ✅ vigente |
 | 8 | [`NOTES.md`](NOTES.md) | Visão geral e arquitetura de alto nível | ✅ vigente |
 | 9 | [`BRIEFING_ANTIGRAVITY.md`](BRIEFING_ANTIGRAVITY.md) | Origem do projeto, visão de produto | 📄 contexto |
@@ -38,9 +39,10 @@ Fase 0         ████████████████████ 100%
 Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
 Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
 Servidor       ████████████████████ 100%   FastAPI + /ws + /health (app rodando)
+Fase 3         ████████████░░░░░░░░  60%   traçado + progresso ✅ · mapa/UI pendente
 Código         ████████████░░░░░░░░  60%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   94 passando, sem rede
+Testes         ██████████████████░░  90%   108 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ██████████░░░░░░░░░░  ~55%
 ```
@@ -65,6 +67,7 @@ Números medidos em 2026-11-03. Se algum documento divergir desta tabela, esta t
 | Taxa do WebSocket | **10 Hz** posição · telemetria sob demanda |
 | Fases | **0 a 6** + spike de SignalR |
 | Fixtures | **2** — OpenF1 México 2026 · Jolpica São Paulo 2021 |
+| Traçados | **1** — Mexico City, 4.243 m, 1.200 pontos |
 | Experimentos | **E-01 ✅** (0,14 s) · **E-02 ❌** (3 req/s) · **E-03 ⚠️** (p50 3,2 s) · E-04 resolvido |
 | Decisões registradas | **D-01 a D-17** (8 fechadas · 4 propostas · 1 revertida · 4 abertas) |
 | Rate limit da OpenF1 | **3 req/s por IP** · orçamento seguro **1 req/s** · cooldown ~2 s |
