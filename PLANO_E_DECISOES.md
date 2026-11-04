@@ -106,7 +106,7 @@ Status: `aberta` (precisa de você) · `proposta` (recomendação minha, aguarda
 | :--- | :--- | :--- | :--- |
 | D-01 | Cortar SignalR/TTS/chat do MVP | **aberta** | Cortar. É o que viabiliza entregar em semanas. |
 | D-02 | "Ao vivo" é requisito real ou aspiração? | **aberta** | Se não houver GP no calendário de uso, tratar live como Fase 4 opcional. |
-| D-03 | Corrida-alvo da primeira fixture | **aberta** | Uma com rádio disponível: Interlagos 2024 (sprint weekend, dado rico). |
+| D-03 | Corrida-alvo da primeira fixture | **fechada** | México 2026 (OpenF1) — fixture, traçado e progresso validados. |
 | D-04 | Hardware tem GPU? | **fechada** | Não — medido em 2026-11-03: Radeon integrada, sem CUDA. Whisper roda em CPU. |
 | D-05 | Uso estritamente pessoal/local | **aberta** | Confirmar — é o que permite usar OpenF1 e cache de áudio. |
 | D-06 | FastF1 é a espinha dorsal histórica | **revertida** | Não. Desde a v3.9.0 exige assinatura F1TV. OpenF1 cobre o Tier A e Jolpica+GeoJSON cobrem o Tier B. Ver D-13. |
@@ -151,7 +151,7 @@ Reordenado por **risco**, não por funcionalidade. Cada fase tem critério de pr
 | **0** | Contrato de dados, `Clock`, `TimeSeries`, fixture gravada | `pytest` verde sem acesso à rede | ✅ **concluída** (40 testes) |
 | **1** | Dois adapters de replay (OpenF1 Tier A / Jolpica Tier B) + CLI no ritmo correto | 1 volta de Interlagos reproduzida ponta a ponta | ✅ **concluída** (deriva 0,03%) |
 | **2** | Timing Tower + status bar + `fidelity` | Gaps, pneus e setores batem com a fixture | ✅ **concluída** (86 testes) |
-| **3** | Track Builder, mapa 2D, comparativo | 60 fps estáveis, carro sobre o traçado | 🟡 **backend ✅** · UI pendente |
+| **3** | Track Builder, mapa 2D, comparativo | 60 fps estáveis, carro sobre o traçado | 🟡 mapa ✅ · comparativo pendente |
 | **4** | Ingestão ao vivo OpenF1 em 0,5 Hz (D-17) | Troca só a implementação do `Clock`; app idêntico | D-17 |
 | **5** | Pipeline de rádio (sem voz) | 1 rádio traduzido em < 4 s, zero alucinação | E-03 |
 | **6** | Estratégia + Engenheiro IA | Premissas visíveis na UI | Fase 3 |
