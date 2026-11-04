@@ -1,4 +1,4 @@
-# Dependências do backend — instalar com:
+﻿# Dependências do backend — instalar com:
 #   python -m pip install -r requirements.txt
 # Python 3.12 (o projeto não roda em 3.14: wheels de ctranslate2/numpy não batem)
 
@@ -12,6 +12,7 @@ websockets>=17.0
 # desenvolvimento
 pytest>=8.4
 pytest-cov>=6.0
+ruff>=0.14              # pyproject já traz [tool.ruff]; sem isso o comando falha
 
 # Fase 5 (rádio) — descomentar quando chegar lá
 # faster-whisper>=1.2

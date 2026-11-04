@@ -1,4 +1,4 @@
-﻿# F1 PitWall Live — Plano Revisado e Registro de Decisões
+# F1 PitWall Live — Plano Revisado e Registro de Decisões
 
 **Versão:** 1.1 · **Data:** 2026-11-03 · **Status:** vigente · **Documento superior:** [`README.md`](README.md)
 
@@ -158,6 +158,42 @@ Reordenado por **risco**, não por funcionalidade. Cada fase tem critério de pr
 | **—** | SignalR (spike descartável) | Só se D-01 for revertida | Fase 4 |
 
 **Mudança central em relação ao `NOTES.md`:** a Fase 0 não existia. Ela é a razão de o resto não precisar de refatoração — sem contrato congelado, live e replay viram dois códigos divergentes, e é exatamente aí que projetos assim morrem.
+
+### 5.1 Fase 4 — especificação detalhada (ingestão ao vivo)
+
+**Objetivo:** `app/sources/openf1.py` implementando `LiveSource`, plugável por
+`PITWALL_SOURCE=replay|openf1` **sem tocar em nenhum outro módulo**.
+
+**Restrições medidas (E-02):**
+
+| Fato | Valor |
+| :--- | :--- |
+| Limite da API | 3 req/s por IP, **global** (ciclar endpoints não escapa) |
+| Orçamento seguro sustentado | **1 req/s** |
+| Cooldown após 429 | ~2 s |
+| 404 transitório | acontece sob carga — precisa de retry igual ao 429 |
+| `?limit=` | não existe (404) — paginar por `date>=` |
+| `session_key=latest` | inválido (422) — usar inteiro |
+
+**Comportamento exigido:**
+
+1. **Token bucket** de 1 req/s com prioridade: `intervals` = `position` > `weather` >
+   `race_control` > `laps` > `stints`/`pit`. Quando aperta, derruba de baixo para cima.
+2. **Ao vivo em 0,5 Hz** por endpoint crítico; `car_data` **desligado** ao vivo (D-17).
+3. **Backoff** exponencial 1→2→4→8 s com jitter, respeitando `Retry-After` quando existir.
+4. **Circuit breaker** por endpoint: 5 falhas → abre 30 s → testa 1 requisição.
+5. **Saúde**: alimentar `HealthMonitor.record(endpoint, data_time)` a cada resposta.
+6. **Incremental**: guardar `last_seen_date` por endpoint e pedir só o delta.
+
+**Critério de aceite:**
+
+- [ ] `pytest` verde e cobertura ≥ 90%
+- [ ] testes com `httpx.MockTransport` cobrindo 429, 404, backoff e circuit breaker
+- [ ] `tools/live_probe.py` roda 10 min contra a API real **sem nenhum 429**
+- [ ] `PITWALL_SOURCE=openf1` sobe o app servindo dados ao vivo; `=replay` mantém o atual
+- [ ] `README` e este documento atualizados no mesmo commit
+
+**Não inclui:** SignalR, telemetria fina ao vivo, TTS.
 
 ---
 
