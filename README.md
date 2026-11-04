@@ -35,7 +35,7 @@ Leia nesta ordem. Em caso de conflito, o documento de cima vence.
 
 ```text
 Documentação   ████████████████████ 100%
-Decisões       ██████████████░░░░░░  75%   4 abertas (aguardam você — PLANO §7)
+Decisões       ████████████████░░░░  80%   3 abertas (aguardam você — PLANO §7)
 Fase 0         ████████████████████ 100%   contrato + clock + fixture
 Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
 Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
@@ -71,7 +71,7 @@ Números medidos em 2026-11-03. Se algum documento divergir desta tabela, esta t
 | Fixtures | **2** — OpenF1 México 2026 · Jolpica São Paulo 2021 |
 | Traçados | **1** — Mexico City, 4.243 m, 1.200 pontos |
 | Experimentos | **E-01 ✅** (0,14 s) · **E-02 ❌** (3 req/s) · **E-03 ⚠️** (p50 3,2 s) · E-04 resolvido |
-| Decisões registradas | **D-01 a D-17** (8 fechadas · 4 propostas · 1 revertida · 4 abertas) |
+| Decisões registradas | **D-01 a D-17** (9 fechadas · 4 propostas · 1 revertida · 3 abertas) |
 | Rate limit da OpenF1 | **3 req/s por IP** · orçamento seguro **1 req/s** · cooldown ~2 s |
 | Custo do projeto | **R$ 0** |
 
