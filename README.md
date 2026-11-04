@@ -42,7 +42,7 @@ Servidor       ████████████████████ 100%
 Fase 3         ████████████░░░░░░░░  60%   traçado + progresso ✅ · mapa/UI pendente
 Código         ████████████░░░░░░░░  60%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   108 passando, sem rede
+Testes         ██████████████████░░  90%   107 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ██████████░░░░░░░░░░  ~55%
 ```
