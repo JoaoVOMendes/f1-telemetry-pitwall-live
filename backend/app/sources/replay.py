@@ -72,7 +72,19 @@ def build_timeline(fx: Fixture, hz: float = 5.0) -> list[RawEvent]:
     # a torre e derruba o volume em ~6x sem perder nenhuma mudança relevante.
     last_emitted: dict[int, float] = {}
 
+    # /stints não tem campo de data: o instante é derivado da volta em que começa.
+    lap_start_time: dict[tuple[int, int], float] = {}
+    for rec in fx.frame("laps"):
+        tl = _t(fx, rec, "laps")
+        if tl is None or tl < 0:
+            continue
+        try:
+            lap_start_time[(int(rec["driver_number"]), int(rec.get("lap_number") or 0))] = tl
+        except (KeyError, TypeError, ValueError):
+            continue
+
     for endpoint, kind in (
+        ("position", "position"),
         ("weather", "weather"),
         ("race_control", "race_control"),
         ("team_radio", "radio"),
@@ -82,7 +94,14 @@ def build_timeline(fx: Fixture, hz: float = 5.0) -> list[RawEvent]:
         ("intervals", "intervals"),
     ):
         for rec in fx.frame(endpoint):
-            t = _t(fx, rec, endpoint)
+            if endpoint == "stints":
+                try:
+                    key = (int(rec["driver_number"]), int(rec.get("lap_start") or 0))
+                except (KeyError, TypeError, ValueError):
+                    continue
+                t = lap_start_time.get(key)
+            else:
+                t = _t(fx, rec, endpoint)
             if t is None:
                 continue
             if t < 0:

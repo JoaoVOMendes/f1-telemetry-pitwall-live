@@ -1,4 +1,4 @@
-# F1 Telemetry PitWall Live
+﻿# F1 Telemetry PitWall Live
 
 Dashboard de telemetria, live timing e estratégia de corrida de Fórmula 1 — estilo pit wall de equipe.
 Funciona **ao vivo** (dias de GP) e em **replay** (qualquer sessão de 1950 até hoje).
@@ -19,6 +19,7 @@ Leia nesta ordem. Em caso de conflito, o documento de cima vence.
 | 4 | [`VIABILIDADE_E_FIDELIDADE.md`](VIABILIDADE_E_FIDELIDADE.md) | Fontes gratuitas, dois níveis de fidelidade | ✅ vigente |
 | 5 | [`RESULTADOS_EXPERIMENTOS.md`](RESULTADOS_EXPERIMENTOS.md) | O que foi medido, o que passou e o que falhou | ✅ vigente |
 | 6 | [`RESULTADOS_FASE1.md`](RESULTADOS_FASE1.md) | Replay engine e orçamento de erro medido | ✅ vigente |
+| 7 | [`RESULTADOS_FASE2.md`](RESULTADOS_FASE2.md) | Timing Tower e consistência de gaps | ✅ vigente |
 | 7 | [`ESBOCO_PROJETO.md`](ESBOCO_PROJETO.md) | Layout da tela, componentes e esqueleto de arquivos | ✅ vigente |
 | 8 | [`NOTES.md`](NOTES.md) | Visão geral e arquitetura de alto nível | ✅ vigente |
 | 9 | [`BRIEFING_ANTIGRAVITY.md`](BRIEFING_ANTIGRAVITY.md) | Origem do projeto, visão de produto | 📄 contexto |
@@ -35,9 +36,10 @@ Documentação   ████████████████████ 10
 Decisões       ██████████████░░░░░░  75%   4 abertas (aguardam você — PLANO §7)
 Fase 0         ████████████████████ 100%   contrato + clock + fixture
 Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
+Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
 Código         ████████████░░░░░░░░  60%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   59 passando, sem rede
+Testes         ██████████████████░░  90%   86 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ██████████░░░░░░░░░░  ~55%
 ```

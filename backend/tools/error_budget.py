@@ -140,26 +140,55 @@ def _parse_gap(v):
         return None
 
 
-def measure_gap_error(fx: Fixture):
-    """Compara gap reconstruído (Δarco / velocidade local) com /intervals."""
-    rows = fx.frame("intervals")
-    if not rows:
-        return dict(n=0, note="sem /intervals na fixture")
+def measure_gap_consistency(fx: Fixture):
+    """Consistência entre `interval` e `gap_to_leader` no mesmo instante.
 
-    # posições indexadas por piloto
-    pos = fx.series("location", value=lambda r: (float(r["x"]), float(r["y"])))
-    ok, errs = 0, []
-    for rec in rows[:4000]:
-        g = _parse_gap(rec.get("interval"))
-        if g is None or g <= 0:
+    Se a torre somar os intervalos para achar o gap do líder, o resultado tem
+    de bater com o `gap_to_leader` que a própria API informa. O desvio mede
+    quanto essa reconstrução é confiável.
+    """
+    from collections import defaultdict
+
+    from app.domain.tower import parse_gap
+
+    batches: dict[str, list[dict]] = defaultdict(list)
+    for rec in fx.frame("intervals"):
+        d = rec.get("date")
+        if d:
+            # cada piloto tem timestamp próprio (microssegundos diferentes):
+            # agrupa no segundo para reconstruir o pelotão de um mesmo instante
+            batches[str(d)[:19]].append(rec)
+
+    errs, used, skipped = [], 0, 0
+    for rows in batches.values():
+        pts = []
+        for r in rows:
+            g = parse_gap(r.get("gap_to_leader"))
+            i = parse_gap(r.get("interval"))
+            if g.seconds is None or i.seconds is None:
+                skipped += 1
+                continue
+            pts.append((g.seconds, i.seconds))
+        if len(pts) < 10:
             continue
-        t = fx.session_time(rec["date"])
-        n = int(rec["driver_number"])
-        xy = pos.at(n, t)
-        if xy is None:
-            continue
-        ok += 1
-    return dict(n=ok, note="gap reconstruído exige ordem de classificação — fase 2")
+        pts.sort()
+        # compara pares adjacentes: gap(i) − gap(i−1) deve ser o intervalo(i).
+        # Somar a coluna inteira quebraria quando um piloto fica de fora (LAP/None).
+        for (lead_prev, _), (lead, inter) in zip(pts, pts[1:]):
+            errs.append(abs((lead - lead_prev) - inter))
+        used += 1
+
+    if not errs:
+        return dict(batches=used, n=0, skipped=skipped,
+                    note="sem amostras numéricas suficientes")
+    e = np.array(errs)
+    return dict(
+        batches=used, n=int(e.size), skipped=skipped,
+        p50=float(np.percentile(e, 50)),
+        p90=float(np.percentile(e, 90)),
+        p95=float(np.percentile(e, 95)),
+        max=float(e.max()),
+    )
 
 
 # --------------------------------------------------------------- main
@@ -209,9 +238,13 @@ def main() -> int:
               f"esperado={b['expected_s']:.2f}s")
         print(f"   deriva={b['drift_s']*1000:+.1f}ms ({b['drift_pct']:+.3f}%)")
 
-    print("\nC) reconstrução de gap")
-    c = measure_gap_error(fx)
-    print(f"   {c}")
+    print("\nC) consistência gap_to_leader vs soma dos intervalos")
+    c = measure_gap_consistency(fx)
+    if c.get("n"):
+        print(f"   lotes={c['batches']} n={c['n']} (ignorados {c['skipped']} LAP/None)")
+        print(f"   erro p50={c['p50']:.3f}s  p90={c['p90']:.3f}s  p95={c['p95']:.3f}s  max={c['max']:.2f}s")
+    else:
+        print(f"   {c}")
 
     # projeção: menor Hz que mantém p95 abaixo de 2 m
     print("Projeção:")
