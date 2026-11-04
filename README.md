@@ -40,13 +40,13 @@ Fase 0         ████████████████████ 100%
 Fase 1         ████████████████████ 100%   replay engine + 2 adapters + erro medido
 Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
 Servidor       ████████████████████ 100%   FastAPI + /ws + /health (app rodando)
-Frontend       ████████████████░░░░  80%   tower + mapa + top bar (React)
+Frontend       ██████████████████░░  90%   tower · mapa · telemetria (React)
 Fase 3         ████████████████████ 100%   traçado · mapa · comparativo de telemetria
-Código         ████████████░░░░░░░░  60%
+Código         ████████████████░░░░  80%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
 Testes         ██████████████████░░  90%   138 passando, sem rede
 ──────────────────────────────────────────
-PROJETO        ██████████░░░░░░░░░░  ~55%
+PROJETO        ███████████████░░░░░  ~75%
 ```
 
 Próximo passo: **Fase 2** — Timing Tower, status da pista e `fidelity`, com critério de pronto

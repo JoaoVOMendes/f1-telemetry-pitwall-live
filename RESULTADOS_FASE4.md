@@ -1,6 +1,6 @@
 # Fase 4 — Frontend, Servidor e Engenharia: Resultados
 
-**Data:** 2026-11-04 · **Testes:** 130 passando · **Dashboard funcionando no navegador**
+**Data:** 2026-11-04 · **Testes:** 138 passando · **Dashboard completo no navegador**
 
 ---
 
@@ -85,10 +85,23 @@ O primeiro é o mais relevante para o produto: **um dashboard que abre vazio par
 
 | Item | Status |
 | :--- | :--- |
-| `TelemetryCompare` (gráficos uPlot) | ❌ depende do canal `sub_telemetry` |
+| `TelemetryCompare` (gráficos uPlot) | ✅ entregue — canal `sub_telemetry` + 3 gráficos |
 | `EngineerPanel` | ❌ placeholder — depende da Fase 5 |
 | Controles de seek/rate na UI | ❌ backend pronto, falta botão |
 | Responsividade < 1280 px | ❌ decisão: desktop-first |
+
+### Canal `sub_telemetry` (adicionado depois)
+
+| Peça | Detalhe |
+| :--- | :--- |
+| `contracts.Telemetry` / `TelemetrySeries` | novo membro do `ServerMsg` |
+| `Runner.telemetry_window()` | índice de `car_data` por piloto + decimação para ≤ 400 pontos |
+| `main.py` | comando `sub_telemetry` responde **só ao cliente que pediu** |
+| `GET /track` | centroline em metros (1.200 pontos) para o cliente desenhar |
+| `Chart.tsx` / `TelemetryCompare.tsx` | uPlot com 3 gráficos e reamostragem da 2ª série |
+
+> O campo do comando chama-se `frm` (não `from`, que é palavra reservada em Python).
+> O contrato em `ARQUITETURA_TECNICA.md` reflete isso.
 
 ---
 

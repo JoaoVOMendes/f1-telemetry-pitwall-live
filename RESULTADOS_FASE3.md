@@ -1,4 +1,4 @@
-﻿# Fase 3 — Traçado e Progresso: Resultados
+# Fase 3 — Traçado e Progresso: Resultados
 
 **Data:** 2026-11-04 · **Testes:** 107 passando · **Traçado:** México 2026
 
@@ -13,6 +13,9 @@
 | `tools/track_check.py` | Valida o traçado medindo resíduo, monotonicidade e splits |
 | `data/tracks/mexico_city.json` | 4.243 m · 1.200 pontos · 40 KB |
 | `tests/test_track.py` | 14 testes |
+
+> **Atualização 2026-11-04:** o mapa no navegador e o comparativo de telemetria foram entregues
+> depois deste documento — ver [`RESULTADOS_FASE4.md`](RESULTADOS_FASE4.md). A fase está concluída.
 
 **Parcial por escopo:** o backend da fase está fechado; o mapa no navegador (frontend) ainda não.
 
@@ -86,5 +89,4 @@ Depois de corrigida, o resíduo real apareceu (0,4 m) e a dependência do númer
 | Item | Motivo |
 | :--- | :--- |
 | Zonas de DRS | campo `drs` nulo na OpenF1 para esta sessão — precisa de outra fonte ou de sessão onde venha populado |
-| Mapa no navegador | frontend ainda não existe |
 | Traçado por GeoJSON | hoje o centroline vem do GPS de uma volta; o GeoJSON entra como geometria autoritativa quando o circuito não tiver sessão Tier A |

@@ -77,9 +77,40 @@ interface Fidelity {
 type ClientMsg =
   | { kind: "seek"; t: number }
   | { kind: "play" } | { kind: "pause" } | { kind: "rate"; x: number }
-  | { kind: "sub_telemetry"; drivers: number[]; from: number; to: number }
+  | { kind: "sub_telemetry"; drivers: number[]; frm: number; to: number }
   | { kind: "ask"; text: string };
 ```
+
+> `frm` e não `from`: o campo é desserializado por Pydantic, e `from` é palavra
+> reservada em Python. A implementação em `contracts.py` é a fonte de verdade.
+
+### Telemetria — resposta do canal sob demanda
+
+```ts
+interface TelemetrySeries {
+  n: number;              // driver_number
+  t: number[];            // segundos de sessão, decimado para ≤ 400 pontos
+  speed: number[]; throttle: number[]; brake: number[]; gear: number[];
+}
+
+interface Telemetry {
+  kind: "telemetry";
+  frm: number; to: number;
+  series: TelemetrySeries[];   // vazio se o piloto não tem dados na janela
+}
+```
+
+**Por que sob demanda:** os 22 carros a 5,6 Hz dariam ~400 KB/s. Uma janela de 90 s
+para 2 pilotos é ~8 KB — e é exatamente o que o gráfico precisa.
+
+### Endpoints HTTP
+
+| Rota | Devolve |
+| :--- | :--- |
+| `GET /health` | estado do runner + `sources` (lag por fonte) + `clients` |
+| `GET /track` | centroline em metros (`xy`), `length_m`, `splits_m` — 404 se não houver traçado |
+| `WS /ws` | o contrato acima; envia `hello` + snapshot + clock ao conectar |
+
 
 **Por que isso resolve:** com `fidelity` no `hello`, a Fase 2 sabe na largada se deve pintar setores ou mostrar "—". Sem isso, a UI quebra silenciosamente em sessão 2021.
 

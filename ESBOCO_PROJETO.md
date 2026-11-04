@@ -134,74 +134,73 @@ App
 
 ## 6. Estrutura de arquivos
 
-Esqueleto completo. `★` = criado na Fase 0; `·` = fases seguintes.
+Estado real do repositório em 2026-11-04. `✅` = implementado · `·` = pendente.
 
 ```text
 f1-telemetry-pitwall-live/
-├── README.md
-├── PLANO_E_DECISOES.md
-├── ARQUITETURA_TECNICA.md
-├── VIABILIDADE_E_FIDELIDADE.md
-├── ESBOCO_PROJETO.md            ← este documento
-├── NOTES.md
-├── BRIEFING_ANTIGRAVITY.md
-│
-├── assets/
-│   └── esboco_ui.png
+├── README.md · PLANO_E_DECISOES.md · ARQUITETURA_TECNICA.md
+├── VIABILIDADE_E_FIDELIDADE.md · RESULTADOS_*.md · ESBOCO_PROJETO.md
+├── NOTES.md · BRIEFING_ANTIGRAVITY.md
+├── .github/workflows/ci.yml                             ✅
+├── assets/  (esboco_ui.png · dashboard.png)             ✅
 │
 ├── backend/
-│   ├── pyproject.toml                                  ★
-│   └── app/
-│       ├── main.py              FastAPI + /ws           ·
-│       ├── contracts.py         ServerMsg/ClientMsg    ★
-│       ├── clock.py             LiveClock/ReplayClock  ★
-│       ├── index.py             TimeSeries/FrameIndex  ★
-│       ├── fixture.py           leitura de .json.gz    ★
-│       ├── storage.py           hot ring + Parquet      ·
-│       ├── health.py            /health + métricas      ·
-│       ├── sources/
-│       │   ├── base.py          LiveSource Protocol     ·
-│       │   ├── openf1.py        poller 1 req/s          ·
-│       │   ├── jolpica.py       Tier B                  ·
-│       │   ├── replay.py        fixtures/Parquet       ·
-│       │   └── signalr.py       experimental            ·
-│       ├── domain/
-│       │   ├── roster.py        Driver + cores          ·
-│       │   ├── tower.py         gaps, pneus, setores    ·
-│       │   ├── track.py         centerline, progresso   ·
-│       │   └── strategy.py      undercut               ·
-│       └── radio/
-│           ├── worker.py        fila                    ·
-│           ├── transcribe.py    portões de qualidade    ·
-│           └── translate.py     glossário               ·
+│   ├── pyproject.toml                                   ✅
+│   ├── app/
+│   │   ├── main.py           FastAPI · /ws · /track · /health   ✅
+│   │   ├── runner.py         fixture → clock → torre → mensagens ✅
+│   │   ├── contracts.py      ServerMsg / ClientMsg              ✅
+│   │   ├── clock.py          LiveClock · ReplayClock            ✅
+│   │   ├── index.py          TimeSeries · FrameIndex            ✅
+│   │   ├── fixture.py        leitura de .json.gz                ✅
+│   │   ├── health.py         lag por fonte                      ✅
+│   │   ├── logging.py        logger único                       ✅
+│   │   ├── storage.py        hot ring + Parquet                  ·
+│   │   ├── sources/
+│   │   │   ├── base.py       LiveSource · RawEvent              ✅
+│   │   │   ├── replay.py     fixture → timeline                 ✅
+│   │   │   ├── jolpica.py    Tier B · paginação                 ✅
+│   │   │   ├── openf1.py     poller 1 req/s                      ·
+│   │   │   └── signalr.py    experimental                        ·
+│   │   ├── domain/
+│   │   │   ├── roster.py     Driver · cores                     ✅
+│   │   │   ├── tower.py      gaps · pneus · setores · OUT       ✅
+│   │   │   ├── track.py      centroline · projeção · splits     ✅
+│   │   │   └── strategy.py   undercut                            ·
+│   │   └── radio/
+│   │       ├── worker.py     fila                                ·
+│   │       ├── transcribe.py portões de qualidade                ·
+│   │       └── translate.py  glossário                           ·
 │   ├── tools/
-│   │   ├── record.py            grava fixtures         ★
-│   │   ├── inspect.py           inspeção rápida        ★
-│   │   └── build_track.py       GeoJSON + Procrustes    ·
-│   └── tests/
-│       ├── test_clock.py                               ★
-│       ├── test_index.py                               ★
-│       ├── test_contracts.py                           ★
-│       ├── test_fixture.py                             ★
-│       └── test_smoke_fixture.py                       ★
+│   │   ├── record.py         grava fixtures                     ✅
+│   │   ├── inspect.py        inspeção rápida                    ✅
+│   │   ├── replay.py         CLI de replay                      ✅
+│   │   ├── tower.py          CLI da torre                       ✅
+│   │   ├── error_budget.py   orçamento de erro                  ✅
+│   │   ├── build_track.py    constrói tracks/*.json             ✅
+│   │   ├── track_check.py    valida geometria                   ✅
+│   │   └── archive.py        acervo em Parquet                   ·
+│   └── tests/                13 arquivos · 138 testes           ✅
 │
 ├── frontend/
-│   ├── package.json                                    ·
-│   ├── vite.config.ts                                  ·
-│   ├── tailwind.config.ts                              ·
+│   ├── package.json · vite.config.ts · tsconfig.json · index.html      ✅
 │   └── src/
-│       ├── main.tsx / App.tsx                          ·
-│       ├── ws/client.ts         reconexão + backpressure ·
-│       ├── clock/useSessionClock.ts                     ·
-│       ├── state/session.ts     store (zustand)         ·
-│       ├── components/          (árvore do §5)          ·
-│       └── styles/tokens.css                            ·
+│       ├── main.tsx · App.tsx                                   ✅
+│       ├── styles.css         tokens + grade de 3 painéis       ✅
+│       ├── types.ts           espelho do contrato               ✅
+│       ├── ws/useSession.ts   WebSocket + reconexão             ✅
+│       └── components/
+│           ├── TopBar.tsx                                       ✅
+│           ├── TimingTower.tsx                                  ✅
+│           ├── TrackMap.tsx                                     ✅
+│           ├── Chart.tsx        wrapper uPlot                   ✅
+│           └── TelemetryCompare.tsx                             ✅
 │
 └── data/
-    ├── fixtures/*.json.gz       sessões gravadas       ★
-    ├── tracks/*.json            um por circuito         ·
-    └── roster/*.json            cores e códigos         ·
+    ├── fixtures/*.json.gz     2 sessões gravadas                ✅
+    └── tracks/mexico_city.json 4.243 m · 1.200 pontos           ✅
 ```
+
 
 ---
 

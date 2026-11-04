@@ -34,7 +34,11 @@ Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Temp
 - ⚡ **Ambiente**: todas as dependências resolvem em Python 3.12, custo total R$ 0
 
 ### O que ainda não existe:
-- Nenhuma linha de código, nenhuma fixture, nenhum teste.
+- Fase 4 (ingestão ao vivo), Fase 5 (rádio) e Fase 6 (estratégia/IA).
+- O painel do Engenheiro IA é um placeholder na UI.
+
+### Status em 2026-11-04
+- Fases 0, 1, 2 e 3 concluídas · servidor e dashboard no ar · 138 testes · cobertura 95%.
 
 ---
 
