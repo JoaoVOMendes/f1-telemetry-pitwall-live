@@ -168,13 +168,32 @@ class WeatherMsg(BaseModel):
     w: Weather
 
 
+class TelemetrySeries(BaseModel):
+    """Uma série de telemetria de um piloto, já recortada e decimada."""
+
+    n: int
+    t: list[float] = Field(description="tempo de sessão, em segundos")
+    speed: list[float] = Field(default_factory=list)
+    throttle: list[float] = Field(default_factory=list)
+    brake: list[float] = Field(default_factory=list)
+    gear: list[float] = Field(default_factory=list)
+
+
+class Telemetry(BaseModel):
+    kind: Literal["telemetry"] = "telemetry"
+    frm: float
+    to: float
+    series: list[TelemetrySeries] = Field(default_factory=list)
+
+
 class Health(BaseModel):
     kind: Literal["health"] = "health"
     sources: list[SourceHealth]
 
 
 ServerMsg = Annotated[
-    Union[Hello, ClockMsg, Positions, Timing, Radio, RaceControl, WeatherMsg, Health],
+    Union[Hello, ClockMsg, Positions, Timing, Radio, RaceControl, WeatherMsg,
+          Telemetry, Health],
     Field(discriminator="kind"),
 ]
 

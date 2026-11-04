@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { CarPos, Driver, Fidelity, SessionMeta, ServerMsg, TowerRow, Track } from "../types";
+﻿import { useCallback, useEffect, useRef, useState } from "react";
+import type { CarPos, Driver, Fidelity, SessionMeta, ServerMsg, Telemetry, TowerRow, Track } from "../types";
 
 export type Status = "conectando" | "conectado" | "reconectando" | "offline";
 
@@ -11,6 +11,7 @@ export interface SessionState {
   track: Track | null;
   cars: CarPos[];
   rows: TowerRow[];
+  telemetry: Telemetry | null;
   t: number;
   playing: boolean;
   rate: number;
@@ -28,6 +29,7 @@ export function useSession() {
     track: null,
     cars: [],
     rows: [],
+    telemetry: null,
     t: 0,
     playing: false,
     rate: 1,
@@ -59,6 +61,8 @@ export function useSession() {
             return { ...s, cars: msg.cars, t: msg.t, lastMessageAt: Date.now() };
           case "timing":
             return { ...s, rows: msg.rows, t: msg.t, lastMessageAt: Date.now() };
+          case "telemetry":
+            return { ...s, telemetry: msg };
           default:
             return s;
         }

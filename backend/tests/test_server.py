@@ -1,4 +1,4 @@
-from __future__ import annotations
+﻿from __future__ import annotations
 
 import gzip
 import json
@@ -50,7 +50,12 @@ def fixture_path(tmp_path) -> Path:
             "laps": [{"driver_number": 1, "lap_number": 3, "date_start": _iso(0),
                       "lap_duration": 70.0, "duration_sector_1": 25.0,
                       "duration_sector_2": 25.0, "duration_sector_3": 20.0}],
-            "weather": [], "race_control": [], "team_radio": [], "pit": [], "car_data": [],
+            "weather": [], "race_control": [], "team_radio": [], "pit": [],
+            "car_data": [
+                {"driver_number": 1, "date": _iso(i * 0.2), "speed": 200.0 + i,
+                 "throttle": 90.0, "brake": 0.0, "n_gear": 5}
+                for i in range(30)
+            ],
         },
     }
     p = tmp_path / "fx.json.gz"
@@ -173,3 +178,30 @@ def test_timing_has_rows(client):
                 assert {r["code"] for r in msg["rows"]} == {"VER", "LEC"}
                 return
         pytest.fail("nenhuma mensagem de timing recebida")
+
+def test_telemetry_command(client):
+    with client.websocket_connect("/ws") as ws:
+        _handshake(ws)
+        ws.send_json({"kind": "sub_telemetry", "drivers": [1], "frm": 0.0, "to": 6.0})
+        for _ in range(20):
+            msg = ws.receive_json()
+            if msg["kind"] == "telemetry":
+                assert len(msg["series"]) == 1
+                s = msg["series"][0]
+                assert s["n"] == 1
+                assert len(s["t"]) > 0
+                assert len(s["speed"]) == len(s["t"])
+                return
+        pytest.fail("nenhuma mensagem de telemetria recebida")
+
+
+def test_telemetry_unknown_driver_returns_empty(client):
+    with client.websocket_connect("/ws") as ws:
+        _handshake(ws)
+        ws.send_json({"kind": "sub_telemetry", "drivers": [999], "frm": 0.0, "to": 6.0})
+        for _ in range(20):
+            msg = ws.receive_json()
+            if msg["kind"] == "telemetry":
+                assert msg["series"] == []
+                return
+        pytest.fail("sem resposta de telemetria")

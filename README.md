@@ -41,10 +41,10 @@ Fase 1         ████████████████████ 100%
 Fase 2         ████████████████████ 100%   Timing Tower + OUT + métrica C
 Servidor       ████████████████████ 100%   FastAPI + /ws + /health (app rodando)
 Frontend       ████████████████░░░░  80%   tower + mapa + top bar (React)
-Fase 3         ████████████████░░░░  80%   traçado ✅ · mapa ✅ · comparativo pendente
+Fase 3         ████████████████████ 100%   traçado · mapa · comparativo de telemetria
 Código         ████████████░░░░░░░░  60%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   130 passando, sem rede
+Testes         ██████████████████░░  90%   138 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ██████████░░░░░░░░░░  ~55%
 ```

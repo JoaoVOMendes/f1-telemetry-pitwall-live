@@ -1,4 +1,4 @@
-export interface Driver {
+﻿export interface Driver {
   number: number;
   code: string;
   name: string;
@@ -59,8 +59,25 @@ export interface Track {
   xy: [number, number][];
 }
 
+
+export interface TelemetrySeries {
+  n: number;
+  t: number[];
+  speed: number[];
+  throttle: number[];
+  brake: number[];
+  gear: number[];
+}
+
+export interface Telemetry {
+  kind: "telemetry";
+  frm: number;
+  to: number;
+  series: TelemetrySeries[];
+}
 export type ServerMsg =
   | { kind: "hello"; t: number; session: SessionMeta; roster: Driver[]; track: unknown; fidelity: Fidelity }
   | { kind: "clock"; t: number; rate: number; playing: boolean }
   | { kind: "positions"; t: number; cars: CarPos[] }
-  | { kind: "timing"; t: number; rows: TowerRow[] };
+  | { kind: "timing"; t: number; rows: TowerRow[] }
+  | Telemetry;

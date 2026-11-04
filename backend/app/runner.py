@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import re
 import time
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -20,6 +21,8 @@ from .contracts import (
     Hello,
     Positions,
     SessionMeta,
+    Telemetry,
+    TelemetrySeries,
     Timing,
     TrackMeta,
     TowerRow,
@@ -91,6 +94,9 @@ class Runner:
         self.stats = RunnerStats()
         self._last_timing = -1e9
         self._last_positions: list[CarPos] = []
+        self._tel_time: dict[int, list[float]] = {}
+        self._tel_fields: dict[int, dict[str, list[float]]] = {}
+        self._build_telemetry_index()
         self.seek(t_start)          # reconstrói o estado até o ponto de partida
 
     # -- ciclo de vida ---------------------------------------------
@@ -145,6 +151,60 @@ class Runner:
                 radio=True, drs=True, tyre=True,
             ),
         )
+
+    # -- telemetria -------------------------------------------------
+    def _build_telemetry_index(self) -> None:
+        """Indexa `car_data` por piloto, uma vez. Serve o canal sob demanda."""
+        per: dict[int, list[tuple[float, dict]]] = {}
+        for rec in self.fixture.frame("car_data"):
+            ts = rec.get("date")
+            if not ts:
+                continue
+            try:
+                n = int(rec["driver_number"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            t = self.fixture.session_time(ts)
+            if t < 0:
+                continue
+            per.setdefault(n, []).append((t, rec))
+
+        for n, items in per.items():
+            items.sort(key=lambda x: x[0])
+            self._tel_time[n] = [t for t, _ in items]
+            self._tel_fields[n] = {
+                field: [float(r.get(field) or 0.0) for _, r in items]
+                for field in ("speed", "throttle", "brake", "n_gear")
+            }
+
+    def telemetry_window(self, drivers: list[int], frm: float, to: float,
+                         max_points: int = 400) -> Telemetry:
+        """Recorta a telemetria de cada piloto e devolve no contrato.
+
+        Decimação uniforme: uma volta tem ~500 amostras; 400 pontos por série
+        é folgado para o gráfico e mantém o payload em poucos KB.
+        """
+        series: list[TelemetrySeries] = []
+        for n in drivers:
+            times = self._tel_time.get(n)
+            if not times:
+                continue
+            lo = bisect_left(times, frm)
+            hi = bisect_right(times, to)
+            if hi - lo < 2:
+                continue
+            step = max(1, (hi - lo) // max_points)
+            idx = range(lo, hi, step)
+            flds = self._tel_fields[n]
+            series.append(TelemetrySeries(
+                n=n,
+                t=[round(times[i], 3) for i in idx],
+                speed=[flds["speed"][i] for i in idx],
+                throttle=[flds["throttle"][i] for i in idx],
+                brake=[flds["brake"][i] for i in idx],
+                gear=[flds["n_gear"][i] for i in idx],
+            ))
+        return Telemetry(frm=frm, to=to, series=series)
 
     def snapshot_messages(self) -> list[Any]:
         """Estado atual, para um cliente que acabou de conectar não esperar o próximo tick."""

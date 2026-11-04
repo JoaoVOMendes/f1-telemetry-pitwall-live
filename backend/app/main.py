@@ -21,7 +21,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter
 
-from .contracts import ClientMsg, Pause, Play, Rate, Seek
+from .contracts import ClientMsg, Pause, Play, Rate, Seek, SubTelemetry
 from .health import HealthMonitor
 from .logging import get_logger
 from .runner import Runner
@@ -164,7 +164,16 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             sender = asyncio.create_task(_sender())
             while True:
                 raw = await ws.receive_json()
-                _handle(runner, raw)
+                try:
+                    cmd = _CLIENT.validate_python(raw)
+                except Exception:
+                    cmd = None
+                if isinstance(cmd, SubTelemetry):
+                    msg = runner.telemetry_window(cmd.drivers, cmd.frm, cmd.to)
+                    await ws.send_json(msg.model_dump(mode="json"))
+                    continue
+                if cmd is not None:
+                    _handle(runner, raw)
                 await ws.send_json({"kind": "clock", "t": round(runner.clock.now(), 3),
                                     "rate": runner.clock.rate,
                                     "playing": runner.clock.playing})

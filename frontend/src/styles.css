@@ -1,4 +1,4 @@
-@import "tailwindcss";
+﻿@import "tailwindcss";
 
 @theme {
   --color-bg: #0b0e14;
@@ -44,10 +44,11 @@ body {
 .grid-app {
   display: grid;
   grid-template-columns: 300px 1fr 260px;
-  grid-template-rows: 62px 1fr;
+  grid-template-rows: 62px 1fr 210px;
   grid-template-areas:
     "top top top"
-    "tower map eng";
+    "tower map eng"
+    "tel tel tel";
   gap: 12px;
   padding: 12px;
   height: 100vh;
