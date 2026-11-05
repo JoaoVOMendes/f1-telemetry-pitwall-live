@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import gzip
 import json
@@ -156,6 +156,49 @@ def test_websocket_seek_command(client):
         _handshake(ws)
         ws.send_json({"kind": "seek", "t": 5.0})
         assert _next_clock(ws)["t"] == pytest.approx(5.0, abs=1.0)
+
+
+def test_hello_carries_seek_span(client):
+    """O scrubber da UI precisa da faixa navegável — contrato, não heurística."""
+    with client.websocket_connect("/ws") as ws:
+        hello = ws.receive_json()
+        assert hello["kind"] == "hello"
+        span = hello["span"]
+        assert span is not None
+        assert span["start"] < span["end"]
+        assert span["start"] >= 0.0
+
+
+def test_seek_while_paused_keeps_paused(client):
+    """Dar seek pausado não pode retomar o replay: inspecionar volta é o uso."""
+    with client.websocket_connect("/ws") as ws:
+        _handshake(ws)
+        ws.send_json({"kind": "pause"})
+        assert _next_clock(ws)["playing"] is False
+        ws.send_json({"kind": "seek", "t": 6.0})
+        clock = _next_clock(ws)
+        assert clock["playing"] is False
+        assert clock["t"] == pytest.approx(6.0, abs=1.0)
+
+
+def test_seek_pushes_fresh_snapshot(client):
+    """Depois de um seek pausado a tela precisa do estado novo, não do anterior."""
+    with client.websocket_connect("/ws") as ws:
+        _handshake(ws)
+        ws.send_json({"kind": "pause"})
+        _next_clock(ws)
+        ws.send_json({"kind": "seek", "t": 20.0})
+        deadline = time.time() + 5
+        seen: dict[str, dict] = {}
+        while time.time() < deadline:
+            msg = ws.receive_json()
+            if msg["kind"] in ("timing", "positions"):
+                seen[msg["kind"]] = msg
+            if len(seen) == 2:
+                break
+        assert "timing" in seen, "torre não foi reenviada após o seek"
+        assert seen["timing"]["t"] == pytest.approx(20.0, abs=1.5)
+        assert len(seen["timing"]["rows"]) == 2
 
 
 def test_unknown_command_is_ignored(client):

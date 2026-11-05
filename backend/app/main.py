@@ -90,8 +90,8 @@ def _handle(runner: Runner, raw: dict[str, Any]) -> None:
     elif isinstance(cmd, Pause):
         runner.pause()
     elif isinstance(cmd, Seek):
+        # preserva o estado: dar seek pausado mantém pausado (permite inspecionar)
         runner.seek(cmd.t)
-        runner.play()
     elif isinstance(cmd, Rate):
         runner.set_rate(cmd.x)
 
@@ -174,6 +174,10 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
                     continue
                 if cmd is not None:
                     _handle(runner, raw)
+                    if isinstance(cmd, Seek):
+                        # o cliente que saltou não pode esperar o próximo tick
+                        for msg in runner.snapshot_messages():
+                            await ws.send_json(msg.model_dump(mode="json"))
                 await ws.send_json({"kind": "clock", "t": round(runner.clock.now(), 3),
                                     "rate": runner.clock.rate,
                                     "playing": runner.clock.playing})

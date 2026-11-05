@@ -12,6 +12,12 @@ import argparse
 import sys
 from pathlib import Path
 
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 from app.clock import ReplayClock
 from app.contracts import CarPos, Driver, Fidelity, Hello, Positions, SessionMeta
 from app.fixture import Fixture

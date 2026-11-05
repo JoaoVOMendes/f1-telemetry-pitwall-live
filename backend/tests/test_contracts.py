@@ -11,6 +11,7 @@ from app.contracts import (
     Hello,
     Positions,
     ServerMsg,
+    Span,
     TowerRow,
 )
 
@@ -70,6 +71,23 @@ def test_client_commands_dispatch():
     assert CLIENT.validate_json('{"kind":"seek","t":600}').t == 600.0
     with pytest.raises(ValidationError):
         CLIENT.validate_json('{"kind":"rate","x":0}')
+
+
+def test_hello_span_is_optional():
+    """`span` é aditivo: fixture sem eventos continua válida com `None`."""
+    hello = Hello(
+        t=0.0,
+        session={"session_key": 1, "year": 2026, "circuit": "Interlagos",
+                 "session_name": "Race", "date_start": "2026-11-01T20:00:00+00:00",
+                 "tier": "A"},
+        roster=[],
+        fidelity=Fidelity(tier="A", sectors="derived"),
+    )
+    assert hello.span is None
+    hello.span = Span(start=1200.0, end=1380.0)
+    parsed = SERVER.validate_json(hello.model_dump_json())
+    assert parsed.span.start == 1200.0
+    assert parsed.span.end == 1380.0
 
 
 def test_fidelity_rejects_unknown_tier():

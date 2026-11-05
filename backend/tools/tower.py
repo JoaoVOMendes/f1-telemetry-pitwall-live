@@ -10,6 +10,12 @@ import argparse
 import sys
 from pathlib import Path
 
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
+
 from app.domain.roster import build_roster
 from app.domain.tower import Tower
 from app.fixture import Fixture

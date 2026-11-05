@@ -1,9 +1,9 @@
-﻿# F1 Telemetry PitWall Live
+# F1 Telemetry PitWall Live
 
 Dashboard de telemetria, live timing e estratégia de corrida de Fórmula 1 — estilo pit wall de equipe.
 Funciona **ao vivo** (dias de GP) e em **replay** (qualquer sessão de 1950 até hoje).
 
-**Versão da documentação:** 1.1 · **Atualizado em:** 2026-11-03 · **Estado:** documentação concluída, implementação não iniciada
+**Versão da documentação:** 1.2 · **Atualizado em:** 2026-11-04 · **Estado:** fases 0–3 concluídas, dashboard rodando com controles de transporte
 
 ---
 
@@ -22,10 +22,10 @@ Leia nesta ordem. Em caso de conflito, o documento de cima vence.
 | 6 | [`RESULTADOS_FASE1.md`](RESULTADOS_FASE1.md) | Replay engine e orçamento de erro medido | ✅ vigente |
 | 7 | [`RESULTADOS_FASE2.md`](RESULTADOS_FASE2.md) | Timing Tower e consistência de gaps | ✅ vigente |
 | 8 | [`RESULTADOS_FASE3.md`](RESULTADOS_FASE3.md) | Traçado, progresso e validação geométrica | ✅ vigente |
-| 9 | [`RESULTADOS_FASE4.md`](RESULTADOS_FASE4.md) | Frontend, servidor, CI e saúde das fontes | ✅ vigente |
-| 7 | [`ESBOCO_PROJETO.md`](ESBOCO_PROJETO.md) | Layout da tela, componentes e esqueleto de arquivos | ✅ vigente |
-| 8 | [`NOTES.md`](NOTES.md) | Visão geral e arquitetura de alto nível | ✅ vigente |
-| 9 | [`BRIEFING_ANTIGRAVITY.md`](BRIEFING_ANTIGRAVITY.md) | Origem do projeto, visão de produto | 📄 contexto |
+| 9 | [`RESULTADOS_UI_E_SERVIDOR.md`](RESULTADOS_UI_E_SERVIDOR.md) | Frontend, servidor, CI e saúde das fontes | ✅ vigente |
+| 10 | [`ESBOCO_PROJETO.md`](ESBOCO_PROJETO.md) | Layout da tela, componentes e esqueleto de arquivos | ✅ vigente |
+| 11 | [`NOTES.md`](NOTES.md) | Visão geral e arquitetura de alto nível | ✅ vigente |
+| 12 | [`BRIEFING_ANTIGRAVITY.md`](BRIEFING_ANTIGRAVITY.md) | Origem do projeto, visão de produto | 📄 contexto |
 
 > **Atenção:** as versões de `NOTES.md` e `BRIEFING_ANTIGRAVITY.md` anteriores a 2026-11-03
 > descreviam SignalR, FastF1 e TTS como caminho crítico. Foram corrigidas na v1.1.
@@ -45,13 +45,12 @@ Frontend       ██████████████████░░  90%
 Fase 3         ████████████████████ 100%   traçado · mapa · comparativo de telemetria
 Código         ████████████████░░░░  80%
 Dados          ████████░░░░░░░░░░░░  40%   2 fixtures reais (OpenF1 México + Jolpica 2021)
-Testes         ██████████████████░░  90%   138 passando, sem rede
+Testes         ████████████████████ 100%   142 passando, sem rede
 ──────────────────────────────────────────
 PROJETO        ███████████████░░░░░  ~75%
 ```
 
-Próximo passo: **Fase 2** — Timing Tower, status da pista e `fidelity`, com critério de pronto
-"gaps, pneus e setores batem com a fixture".
+Próximo passo: **Fase 4** — Ingestão ao vivo (OpenF1 em 0,5 Hz, especificada em `PLANO_E_DECISOES.md §5.1`).
 
 ---
 
@@ -72,7 +71,7 @@ Números medidos em 2026-11-03. Se algum documento divergir desta tabela, esta t
 | Fixtures | **2** — OpenF1 México 2026 · Jolpica São Paulo 2021 |
 | Traçados | **1** — Mexico City, 4.243 m, 1.200 pontos |
 | Experimentos | **E-01 ✅** (0,14 s) · **E-02 ❌** (3 req/s) · **E-03 ⚠️** (p50 3,2 s) · E-04 resolvido |
-| Decisões registradas | **D-01 a D-17** (9 fechadas · 4 propostas · 1 revertida · 3 abertas) |
+| Decisões registradas | **D-01 a D-18** (10 fechadas · 4 propostas · 1 revertida · 3 abertas) |
 | Rate limit da OpenF1 | **3 req/s por IP** · orçamento seguro **1 req/s** · cooldown ~2 s |
 | Custo do projeto | **R$ 0** |
 

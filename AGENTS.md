@@ -35,7 +35,7 @@ Em conflito, **o de cima vence**.
 ## Regras de ouro
 
 1. **Nunca declare algo pronto sem executar.** Rode o comando e cole a saída.
-2. **Antes de mudar qualquer coisa**, `cd backend && pytest` deve estar verde (138 testes).
+2. **Antes de mudar qualquer coisa**, `cd backend && pytest` deve estar verde (142 testes).
 3. **Teste para toda função pública nova.** O CI falha abaixo de 90% de cobertura.
 4. **`contracts.py` é a fonte de verdade do protocolo.** Mudança de contrato exige uma
    decisão nova registrada em `PLANO_E_DECISOES.md` (D-18, D-19…).
@@ -83,14 +83,15 @@ backend/app/
   domain/        roster · tower · track
 frontend/src/
   ws/useSession.ts   WebSocket + reconexão + estado
-  components/        TopBar · TimingTower · TrackMap · Chart · TelemetryCompare
+  lib/format.ts      formatação e matemática pura de UI
+  components/        TopBar · Transport · TimingTower · TrackMap · Chart · TelemetryCompare
 ```
 
 ---
 
 ## Estado atual (2026-11-04)
 
-- Fases 0, 1, 2 e 3 concluídas · servidor e dashboard no ar · **138 testes** · 95% cobertura.
+- Fases 0, 1, 2 e 3 concluídas · servidor e dashboard no ar com controles de transporte · **142 testes** · 95% cobertura.
 - Fixtures: México 2026 (OpenF1) e São Paulo 2021 (Jolpica).
 - Traçado: `data/tracks/mexico_city.json` (4.243 m, 1.200 pontos).
 

@@ -32,7 +32,7 @@ export function TimingTower({ rows, roster }: Props) {
 
   return (
     <section className="panel flex min-h-0 flex-col" style={{ gridArea: "tower" }}>
-      <div className="flex items-baseline justify-between px-3 py-2">
+      <div className="flex items-baseline justify-between px-3 py-1">
         <h2 className="text-xs font-semibold" style={{ color: "var(--color-muted)" }}>
           TIMING TOWER
         </h2>
@@ -58,7 +58,7 @@ export function TimingTower({ rows, roster }: Props) {
           return (
             <div
               key={r.n}
-              className="grid grid-cols-[24px_44px_1fr_52px_28px_24px] items-center gap-x-1 px-3 py-[3px] text-[12px]"
+              className="grid grid-cols-[24px_44px_1fr_52px_28px_24px] items-center gap-x-1 px-3 py-px text-[12px] leading-tight"
               style={{ opacity: out ? 0.45 : 1 }}
             >
               <span className="num text-[11px]" style={{ color: "var(--color-muted)" }}>

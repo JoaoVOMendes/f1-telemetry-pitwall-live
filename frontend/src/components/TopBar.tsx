@@ -1,13 +1,6 @@
+import { fmtClock } from "../lib/format";
 import type { Driver, Fidelity, SessionMeta } from "../types";
 import type { Status } from "../ws/useSession";
-
-function fmtClock(t: number): string {
-  const s = Math.max(0, Math.floor(t));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  const sec = s % 60;
-  return [h, m, sec].map((v) => String(v).padStart(2, "0")).join(":");
-}
 
 const STATUS_COLOR: Record<Status, string> = {
   conectando: "var(--color-warn)",

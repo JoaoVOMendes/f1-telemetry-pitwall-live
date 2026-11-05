@@ -27,7 +27,7 @@ Todo evento carrega `t` = tempo de sessão em segundos (float).
 
 ```ts
 type ServerMsg =
-  | { kind: "hello"; t: number; session: SessionMeta; roster: Driver[]; track: TrackMeta; fidelity: Fidelity }
+  | { kind: "hello"; t: number; session: SessionMeta; roster: Driver[]; track: TrackMeta | null; fidelity: Fidelity; span: Span | null }
   | { kind: "clock"; t: number; rate: number; playing: boolean }
   | { kind: "positions"; t: number; cars: CarPos[] }          // ~10 Hz
   | { kind: "timing"; t: number; rows: TowerRow[] }            // ~3 Hz
@@ -36,6 +36,11 @@ type ServerMsg =
   | { kind: "race_control"; t: number; event: RaceControlEvent }
   | { kind: "weather"; t: number; w: Weather }
   | { kind: "health"; sources: SourceHealth[] };
+
+interface Span {
+  start: number;
+  end: number;
+}
 
 interface CarPos {
   n: number;      // driver_number

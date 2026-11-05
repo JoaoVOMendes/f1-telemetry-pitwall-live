@@ -15,7 +15,7 @@
 | `tests/test_track.py` | 14 testes |
 
 > **Atualização 2026-11-04:** o mapa no navegador e o comparativo de telemetria foram entregues
-> depois deste documento — ver [`RESULTADOS_FASE4.md`](RESULTADOS_FASE4.md). A fase está concluída.
+> depois deste documento — ver [`RESULTADOS_UI_E_SERVIDOR.md`](RESULTADOS_UI_E_SERVIDOR.md). A fase está concluída.
 
 **Parcial por escopo:** o backend da fase está fechado; o mapa no navegador (frontend) ainda não.
 

@@ -1,4 +1,4 @@
-﻿export interface Driver {
+export interface Driver {
   number: number;
   code: string;
   name: string;
@@ -22,6 +22,12 @@ export interface Fidelity {
   radio: boolean;
   drs: boolean;
   tyre: boolean;
+}
+
+/** Faixa navegável da sessão — limites do scrubber. */
+export interface Span {
+  start: number;
+  end: number;
 }
 
 export type SectorState = "best" | "personal" | "slower" | "running" | "none";
@@ -76,7 +82,15 @@ export interface Telemetry {
   series: TelemetrySeries[];
 }
 export type ServerMsg =
-  | { kind: "hello"; t: number; session: SessionMeta; roster: Driver[]; track: unknown; fidelity: Fidelity }
+  | {
+      kind: "hello";
+      t: number;
+      session: SessionMeta;
+      roster: Driver[];
+      track: unknown;
+      fidelity: Fidelity;
+      span: Span | null;
+    }
   | { kind: "clock"; t: number; rate: number; playing: boolean }
   | { kind: "positions"; t: number; cars: CarPos[] }
   | { kind: "timing"; t: number; rows: TowerRow[] }

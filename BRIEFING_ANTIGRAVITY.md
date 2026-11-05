@@ -38,7 +38,7 @@ Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Temp
 - O painel do Engenheiro IA é um placeholder na UI.
 
 ### Status em 2026-11-04
-- Fases 0, 1, 2 e 3 concluídas · servidor e dashboard no ar · 138 testes · cobertura 95%.
+- Fases 0, 1, 2 e 3 concluídas · servidor e dashboard no ar com controles de transporte · 142 testes · cobertura 95%.
 
 ---
 

@@ -1,4 +1,4 @@
-﻿"""CLI de replay — emite a timeline no ritmo do relógio.
+"""CLI de replay — emite a timeline no ritmo do relógio.
 
 Uso:
     python -m tools.replay --fixture ../data/fixtures/mexico2026_r_20m.json.gz --speed 10 --duration 20
@@ -12,6 +12,12 @@ import time
 from bisect import bisect_left
 from collections import Counter
 from pathlib import Path
+
+if sys.stdout and hasattr(sys.stdout, "reconfigure"):
+    try:
+        sys.stdout.reconfigure(encoding="utf-8")
+    except Exception:
+        pass
 
 from app.clock import ReplayClock
 from app.fixture import Fixture

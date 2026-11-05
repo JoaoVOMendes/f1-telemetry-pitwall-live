@@ -21,6 +21,7 @@ from .contracts import (
     Hello,
     Positions,
     SessionMeta,
+    Span,
     Telemetry,
     TelemetrySeries,
     Timing,
@@ -107,15 +108,28 @@ class Runner:
         self.clock.pause()
 
     def seek(self, t: float) -> None:
-        """Reposiciona o replay reconstruindo o estado até `t`."""
+        """Reposiciona o replay reconstruindo o estado até `t`.
+
+        Também recompõe as **posições** e libera a próxima torre: sem isso, um
+        seek pausado deixaria a tela mostrando o estado anterior ao salto.
+        """
         t = max(0.0, float(t))
         self.cursor = 0
         self.tower = Tower(self.roster)
+        last_pos: list[dict] | None = None
         for e in self.events:
             if e.t > t:
                 break
             self.tower.feed(e)
+            if e.kind == "positions":
+                last_pos = e.payload
             self.cursor += 1
+        if last_pos is not None:
+            self._last_positions = [
+                CarPos(n=c["n"], x=c["x"], y=c["y"], p=self._progress(c["x"], c["y"]))
+                for c in last_pos
+            ]
+        self._last_timing = -1e9      # força a emissão da torre no próximo tick
         self.clock.seek(t)
         self.stats.events_emitted = self.cursor
 
@@ -123,6 +137,21 @@ class Runner:
         self.clock.set_rate(x)
 
     # -- mensagens --------------------------------------------------
+    @property
+    def span(self) -> tuple[float, float] | None:
+        """Faixa navegável: a janela gravada, não o extremo da timeline.
+
+        `laps` e `intervals` cobrem a corrida inteira, então o último evento fica
+        horas à frente do último dado de posição. Usar o extremo da timeline daria
+        um scrubber em que 95% do curso é vazio — a janela é o que existe de fato.
+        """
+        lo, hi = self.fixture.span()
+        if hi > lo:
+            return (lo, hi)
+        if not self.events:
+            return None
+        return (self.events[0].t, self.events[-1].t)
+
     def hello(self) -> Hello:
         s = self.fixture.session
         return Hello(
@@ -150,6 +179,7 @@ class Runner:
                 tier="A", sectors="derived", telemetry_hz=5.6,
                 radio=True, drs=True, tyre=True,
             ),
+            span=Span(start=sp[0], end=sp[1]) if (sp := self.span) else None,
         )
 
     # -- telemetria -------------------------------------------------

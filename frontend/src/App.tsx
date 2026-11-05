@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { TopBar } from "./components/TopBar";
+import { Transport } from "./components/Transport";
 import { TimingTower } from "./components/TimingTower";
 import { TrackMap } from "./components/TrackMap";
 import { TelemetryCompare } from "./components/TelemetryCompare";
@@ -36,6 +37,16 @@ export default function App() {
         playing={s.playing}
         rate={s.rate}
         status={s.status}
+      />
+      <Transport
+        t={s.t}
+        playing={s.playing}
+        rate={s.rate}
+        span={s.span}
+        onPlay={s.play}
+        onPause={s.pause}
+        onSeek={s.seek}
+        onRate={s.setRate}
       />
       <TimingTower rows={s.rows} roster={s.roster} />
       <TrackMap track={s.track} cars={s.cars} roster={s.roster} />

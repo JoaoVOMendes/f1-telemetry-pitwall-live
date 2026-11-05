@@ -1,5 +1,5 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
-import type { CarPos, Driver, Fidelity, SessionMeta, ServerMsg, Telemetry, TowerRow, Track } from "../types";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { CarPos, Driver, Fidelity, SessionMeta, ServerMsg, Span, Telemetry, TowerRow, Track } from "../types";
 
 export type Status = "conectando" | "conectado" | "reconectando" | "offline";
 
@@ -9,6 +9,7 @@ export interface SessionState {
   roster: Driver[];
   fidelity: Fidelity | null;
   track: Track | null;
+  span: Span | null;
   cars: CarPos[];
   rows: TowerRow[];
   telemetry: Telemetry | null;
@@ -27,6 +28,7 @@ export function useSession() {
     roster: [],
     fidelity: null,
     track: null,
+    span: null,
     cars: [],
     rows: [],
     telemetry: null,
@@ -54,7 +56,13 @@ export function useSession() {
       setState((s) => {
         switch (msg.kind) {
           case "hello":
-            return { ...s, session: msg.session, roster: msg.roster, fidelity: msg.fidelity };
+            return {
+              ...s,
+              session: msg.session,
+              roster: msg.roster,
+              fidelity: msg.fidelity,
+              span: msg.span ?? null,
+            };
           case "clock":
             return { ...s, t: msg.t, playing: msg.playing, rate: msg.rate, lastMessageAt: Date.now() };
           case "positions":
@@ -101,5 +109,10 @@ export function useSession() {
     if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(msg));
   }, []);
 
-  return { ...state, send };
+  const play = useCallback(() => send({ kind: "play" }), [send]);
+  const pause = useCallback(() => send({ kind: "pause" }), [send]);
+  const seek = useCallback((t: number) => send({ kind: "seek", t }), [send]);
+  const setRate = useCallback((x: number) => send({ kind: "rate", x }), [send]);
+
+  return { ...state, send, play, pause, seek, setRate };
 }

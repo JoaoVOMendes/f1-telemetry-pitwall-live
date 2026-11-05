@@ -121,6 +121,7 @@ Status: `aberta` (precisa de você) · `proposta` (recomendação minha, aguarda
 | D-15 | Acervo local em Parquet desde a Fase 1 | **fechada** | Protege contra a fonte fechar (como ocorreu com o FastF1). |
 | D-16 | Whisper: `distil-small.en` + 2ª passada `medium` | **fechada** | Latência baixa e qualidade alta sem GPU. |
 | D-17 | Live a 0,5 Hz por endpoint crítico; `car_data` desativado ao vivo | **fechada** | Medido: limite de 3 req/s por IP. Replay mantém fidelidade total. |
+| D-18 | `Span` + `Hello.span` no contrato WS para scrubber navegável | **fechada** | Faixa de seek explícita no handshake evita extremos vazios de timeline. |
 
 ### Detalhe das decisões que ainda dependem de você
 

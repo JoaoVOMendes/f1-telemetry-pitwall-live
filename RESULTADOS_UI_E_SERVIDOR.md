@@ -1,6 +1,12 @@
-# Fase 4 — Frontend, Servidor e Engenharia: Resultados
+# UI, Servidor e Engenharia — Resultados
 
-**Data:** 2026-11-04 · **Testes:** 138 passando · **Dashboard completo no navegador**
+**Data:** 2026-11-04 · **Testes:** 142 passando · **Dashboard completo, com transporte**
+
+> **Nota sobre numeração.** Esta camada de entrega **não é a "Fase 4"** do
+> [`PLANO_E_DECISOES.md`](PLANO_E_DECISOES.md) — essa é a ingestão ao vivo, ainda pendente.
+> Servidor, frontend e CI atravessam as fases 2 e 3, então foram registrados aqui em vez de
+> inventar uma fase nova. O arquivo já se chamou `RESULTADOS_FASE4.md`, e a colisão de nomes
+> confundia qualquer agente que lesse o `AGENTS.md` antes deste documento.
 
 ---
 
@@ -10,7 +16,9 @@
 
 ```text
 ┌───────────────────────────────────────────────────────────────┐
-│ CONECTADO · Mexico City 2026 · TEMPO 00:21:21 · 1× · PLAY     │
+│ CONECTADO · Mexico City 2026 · TEMPO 00:21:58 · 1× · PLAY     │
+├───────────────────────────────────────────────────────────────┤
+│ ❚❚  00:21:58 ─────────────────────●────── 00:23:00  0.5× 1×  │
 ├──────────────────┬────────────────────────────┬───────────────┤
 │ TIMING TOWER     │ MAPA 2D                    │ ENGENHEIRO IA │
 │ 22 pilotos       │ 22 carros sobre o traçado  │ (Fase 5)      │
@@ -18,8 +26,10 @@
 └──────────────────┴────────────────────────────┴───────────────┘
 ```
 
-A torre mostra `LEC` líder, `VER` +3,249, compostos com idade e setores coloridos.
+A torre mostra `LEC` líder, `VER` +3,335, compostos com idade e setores coloridos.
 O mapa desenha os 22 carros na posição interpolada por arco.
+A barra de transporte controla o replay de verdade — e é o que faltava para a tela não
+ser só um vídeo.
 
 ---
 
@@ -86,8 +96,8 @@ O primeiro é o mais relevante para o produto: **um dashboard que abre vazio par
 | Item | Status |
 | :--- | :--- |
 | `TelemetryCompare` (gráficos uPlot) | ✅ entregue — canal `sub_telemetry` + 3 gráficos |
+| Controles de transporte (play/pause/seek/rate) | ✅ entregue — ver §5.2 |
 | `EngineerPanel` | ❌ placeholder — depende da Fase 5 |
-| Controles de seek/rate na UI | ❌ backend pronto, falta botão |
 | Responsividade < 1280 px | ❌ decisão: desktop-first |
 
 ### Canal `sub_telemetry` (adicionado depois)
@@ -102,6 +112,36 @@ O primeiro é o mais relevante para o produto: **um dashboard que abre vazio par
 
 > O campo do comando chama-se `frm` (não `from`, que é palavra reservada em Python).
 > O contrato em `ARQUITETURA_TECNICA.md` reflete isso.
+
+### 5.2 Controles de transporte (adicionado depois)
+
+O backend tinha `play`/`pause`/`seek`/`rate` desde a Fase 3, mas **a tela não tinha um único
+botão** — o dashboard era um vídeo sem controle remoto. Fechava o critério "pausar e dar seek"
+da definição de pronto (`PLANO §6`).
+
+| Peça | Detalhe |
+| :--- | :--- |
+| `contracts.Span` + `Hello.span` | faixa navegável (início/fim da janela gravada) — decisão **D-18** |
+| `Transport.tsx` | play/pause, scrubber, 6 velocidades, atalhos `espaço` e `←`/`→` |
+| `lib/format.ts` | `fmtClock`, `clamp`, `pct`, `seekStep` — funções puras, testadas fora do React |
+| `Runner.seek()` | passou a recompor as posições e a liberar a torre |
+| `main.py` | comando `seek` reenvia o snapshot **para quem pediu** |
+
+Três defeitos que só apareceram ao dirigir a UI de verdade:
+
+| # | Sintoma | Causa | Correção |
+| :-- | :--- | :--- | :--- |
+| 1 | Seek pausado congelava a tela no estado anterior | `seek()` reconstruía a torre mas não emitia nada, e `step()` não gera `timing` com o relógio parado | `seek()` refaz `_last_positions` e força a próxima torre; o servidor reenvia o snapshot |
+| 2 | Seek retomava o replay sem pedir | `_handle` chamava `runner.play()` depois do seek | removido — `seek` preserva o estado de reprodução |
+| 3 | 6 pilotos sumiram da torre | a barra de transporte consumiu 44 px de altura | barra para 36 px + densidade de linha ajustada (22 de 22 voltaram) |
+
+**Verificação:** 142 testes Python (`pytest`) · build `tsc --noEmit` + vite (39 módulos) ·
+10 checagens de protocolo contra o servidor real pelo proxy do Vite (`transport_e2e.py`) ·
+10 checagens de UI **clicando de verdade num Edge headless via CDP** (`ui_check.mjs`).
+
+> O screenshot anterior era capturado com `--virtual-time-budget`, que **avança o relógio sem
+> esperar a rede** — a página aparecia desconectada. A captura agora abre o navegador por CDP,
+> espera 9 s reais e só então fotografa.
 
 ---
 

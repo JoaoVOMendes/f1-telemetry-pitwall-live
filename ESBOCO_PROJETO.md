@@ -180,7 +180,7 @@ f1-telemetry-pitwall-live/
 │   │   ├── build_track.py    constrói tracks/*.json             ✅
 │   │   ├── track_check.py    valida geometria                   ✅
 │   │   └── archive.py        acervo em Parquet                   ·
-│   └── tests/                13 arquivos · 138 testes           ✅
+│   └── tests/                13 arquivos · 142 testes           ✅
 │
 ├── frontend/
 │   ├── package.json · vite.config.ts · tsconfig.json · index.html      ✅
@@ -189,8 +189,11 @@ f1-telemetry-pitwall-live/
 │       ├── styles.css         tokens + grade de 3 painéis       ✅
 │       ├── types.ts           espelho do contrato               ✅
 │       ├── ws/useSession.ts   WebSocket + reconexão             ✅
+│       ├── lib/
+│       │   └── format.ts      formatação pura e matemática      ✅
 │       └── components/
 │           ├── TopBar.tsx                                       ✅
+│           ├── Transport.tsx    play/pause/seek/rate             ✅
 │           ├── TimingTower.tsx                                  ✅
 │           ├── TrackMap.tsx                                     ✅
 │           ├── Chart.tsx        wrapper uPlot                   ✅

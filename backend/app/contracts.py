@@ -122,6 +122,13 @@ class SourceHealth(BaseModel):
 # ---------------------------------------------------------------- mensagens
 
 
+class Span(BaseModel):
+    """Intervalo navegável da sessão. É o que o cliente usa para desenhar o scrubber."""
+
+    start: float
+    end: float
+
+
 class Hello(BaseModel):
     kind: Literal["hello"] = "hello"
     t: float
@@ -129,6 +136,10 @@ class Hello(BaseModel):
     roster: list[Driver]
     track: TrackMeta | None = None
     fidelity: Fidelity
+    span: Span | None = Field(
+        default=None,
+        description="faixa de seek válida; `None` quando a sessão não tem eventos",
+    )
 
 
 class ClockMsg(BaseModel):
