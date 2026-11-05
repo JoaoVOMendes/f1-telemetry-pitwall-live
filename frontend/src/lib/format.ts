@@ -1,7 +1,8 @@
 /** Formatação e matemática de UI — funções puras, sem React. */
 
-/** Segundos de sessão → `hh:mm:ss`. Negativo vira `00:00:00`. */
-export function fmtClock(t: number): string {
+/** Segundos de sessão → `hh:mm:ss`. Negativo ou inválido vira `00:00:00`. */
+export function fmtClock(t: number | null | undefined): string {
+  if (t === null || t === undefined || !Number.isFinite(t)) return "00:00:00";
   const s = Math.max(0, Math.floor(t));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);

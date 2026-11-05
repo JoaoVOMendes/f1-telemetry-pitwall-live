@@ -12,6 +12,8 @@ export default defineConfig({
       "/ws": { target: BACKEND.replace("http", "ws"), ws: true },
       "/track": { target: BACKEND, changeOrigin: true },
       "/health": { target: BACKEND, changeOrigin: true },
+      "/sessions": { target: BACKEND, changeOrigin: true },
+      "/tts": { target: BACKEND, changeOrigin: true },
     },
   },
 });

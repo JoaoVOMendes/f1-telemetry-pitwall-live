@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CarPos, Driver, Fidelity, SessionMeta, ServerMsg, Span, Telemetry, TowerRow, Track } from "../types";
+import type { CarPos, Driver, Fidelity, RaceControlEvent, RadioItem, SessionMeta, ServerMsg, Span, StrategyItem, Telemetry, TowerRow, Track, Weather } from "../types";
 
 export type Status = "conectando" | "conectado" | "reconectando" | "offline";
 
@@ -12,6 +12,10 @@ export interface SessionState {
   span: Span | null;
   cars: CarPos[];
   rows: TowerRow[];
+  radios: RadioItem[];
+  raceControl: RaceControlEvent[];
+  strategy: StrategyItem[];
+  weather: Weather | null;
   telemetry: Telemetry | null;
   t: number;
   playing: boolean;
@@ -31,6 +35,10 @@ export function useSession() {
     span: null,
     cars: [],
     rows: [],
+    radios: [],
+    raceControl: [],
+    strategy: [],
+    weather: null,
     telemetry: null,
     t: 0,
     playing: false,
@@ -55,22 +63,54 @@ export function useSession() {
       const msg = JSON.parse(ev.data) as ServerMsg;
       setState((s) => {
         switch (msg.kind) {
-          case "hello":
+          case "hello": {
+            // Quando a sessão é trocada, busca o novo traçado correspondente
+            fetch("/track")
+              .then((r) => (r.ok ? r.json() : null))
+              .then((track: Track | null) => {
+                setState((prev) => ({ ...prev, track: track && Array.isArray(track.xy) ? track : null }));
+              })
+              .catch(() => undefined);
+
             return {
               ...s,
               session: msg.session,
               roster: msg.roster,
               fidelity: msg.fidelity,
               span: msg.span ?? null,
+              cars: [],
+              rows: [],
+              radios: [],
+              raceControl: [],
+              strategy: [],
+              weather: null,
+              telemetry: null,
             };
+          }
           case "clock":
             return { ...s, t: msg.t, playing: msg.playing, rate: msg.rate, lastMessageAt: Date.now() };
           case "positions":
             return { ...s, cars: msg.cars, t: msg.t, lastMessageAt: Date.now() };
           case "timing":
             return { ...s, rows: msg.rows, t: msg.t, lastMessageAt: Date.now() };
+          case "radio": {
+            // Mantém os últimos rádios no feed (máximo 20 itens)
+            const exists = s.radios.some((r) => r.url === msg.item.url);
+            const updated = exists
+              ? s.radios.map((r) => (r.url === msg.item.url ? msg.item : r))
+              : [msg.item, ...s.radios].slice(0, 20);
+            return { ...s, radios: updated, t: msg.t, lastMessageAt: Date.now() };
+          }
           case "telemetry":
             return { ...s, telemetry: msg };
+          case "strategy":
+            return { ...s, strategy: msg.predictions, t: msg.t, lastMessageAt: Date.now() };
+          case "weather":
+            return { ...s, weather: msg.w, t: msg.t, lastMessageAt: Date.now() };
+          case "race_control": {
+            const updatedRc = [msg.event, ...s.raceControl.filter((rc) => rc.message !== msg.event.message)].slice(0, 30);
+            return { ...s, raceControl: updatedRc, t: msg.t, lastMessageAt: Date.now() };
+          }
           default:
             return s;
         }

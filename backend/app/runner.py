@@ -20,15 +20,25 @@ from .contracts import (
     Fidelity,
     Hello,
     Positions,
+    Radio,
+    RadioItem,
+    RaceControl,
+    RaceControlEvent,
     SessionMeta,
     Span,
+    StrategyItem,
+    StrategyMsg,
     Telemetry,
     TelemetrySeries,
     Timing,
     TrackMeta,
     TowerRow,
+    Weather,
+    WeatherMsg,
 )
 from .domain.roster import build_roster
+from .domain.radio import RadioManager
+from .domain.strategy import StrategyEngine
 from .domain.tower import Tower
 from .domain.track import Track
 from .fixture import Fixture
@@ -82,6 +92,8 @@ class Runner:
         self.events = self.source.timeline()
         self.roster = build_roster(self.fixture.frame("drivers"))
         self.tower = Tower(self.roster)
+        self.radio_mgr = RadioManager()
+        self.strategy_engine = StrategyEngine(circuit=self.fixture.session.get("circuit", "mexico_city"))
         self.track = _load_track(fixture_path, self.fixture.session["circuit"])
         self.units_to_m = 0.1      # unidades OpenF1 → metros (validado no E-01)
 
@@ -95,9 +107,19 @@ class Runner:
         self.stats = RunnerStats()
         self._last_timing = -1e9
         self._last_positions: list[CarPos] = []
+        self._last_weather: Weather | None = None
+        self._rc_history: list[RaceControl] = []
         self._tel_time: dict[int, list[float]] = {}
         self._tel_fields: dict[int, dict[str, list[float]]] = {}
         self._build_telemetry_index()
+
+        # Pré-popula os rádios da sessão para alimentar o feed
+        for e in self.events:
+            if e.kind == "radio" and isinstance(e.payload, dict):
+                p = e.payload
+                if "recording_url" in p and "driver_number" in p:
+                    self.radio_mgr.get_or_create(int(p["driver_number"]), str(p["recording_url"]))
+
         self.seek(t_start)          # reconstrói o estado até o ponto de partida
 
     # -- ciclo de vida ---------------------------------------------
@@ -106,6 +128,35 @@ class Runner:
 
     def pause(self) -> None:
         self.clock.pause()
+
+    def _parse_race_control(self, p: dict[str, Any]) -> RaceControlEvent:
+        cat = str(p.get("category") or "Other")
+        msg = str(p.get("message") or "")
+        flag = str(p["flag"]) if p.get("flag") else None
+        scope = str(p["scope"]) if p.get("scope") else None
+        sector = int(p["sector"]) if p.get("sector") is not None else None
+        driver_num = int(p["driver_number"]) if p.get("driver_number") is not None else None
+        return RaceControlEvent(
+            category=cat,
+            flag=flag,
+            message=msg,
+            scope=scope,
+            sector=sector,
+            driver_number=driver_num,
+        )
+
+    def _parse_weather(self, p: dict[str, Any]) -> Weather:
+        rainfall = p.get("rainfall")
+        is_raining = bool(rainfall) if rainfall is not None else False
+        return Weather(
+            air_c=float(p["air_temperature"]) if p.get("air_temperature") is not None else None,
+            track_c=float(p["track_temperature"]) if p.get("track_temperature") is not None else None,
+            humidity=float(p["humidity"]) if p.get("humidity") is not None else None,
+            rain=is_raining,
+            wind_speed=float(p["wind_speed"]) if p.get("wind_speed") is not None else None,
+            wind_direction=int(p["wind_direction"]) if p.get("wind_direction") is not None else None,
+            pressure=float(p["pressure"]) if p.get("pressure") is not None else None,
+        )
 
     def seek(self, t: float) -> None:
         """Reposiciona o replay reconstruindo o estado até `t`.
@@ -117,16 +168,31 @@ class Runner:
         self.cursor = 0
         self.tower = Tower(self.roster)
         last_pos: list[dict] | None = None
+        self._last_weather = None
+        self._rc_history = []
         for e in self.events:
             if e.t > t:
                 break
             self.tower.feed(e)
             if e.kind == "positions":
                 last_pos = e.payload
+            elif e.kind == "weather" and isinstance(e.payload, dict):
+                self._last_weather = self._parse_weather(e.payload)
+            elif e.kind == "race_control" and isinstance(e.payload, dict):
+                rc_item = RaceControl(t=e.t, event=self._parse_race_control(e.payload))
+                self._rc_history.append(rc_item)
+                if len(self._rc_history) > 30:
+                    self._rc_history.pop(0)
             self.cursor += 1
         if last_pos is not None:
             self._last_positions = [
-                CarPos(n=c["n"], x=c["x"], y=c["y"], p=self._progress(c["x"], c["y"]))
+                CarPos(
+                    n=c["n"],
+                    x=c["x"],
+                    y=c["y"],
+                    p=self._progress(c["x"], c["y"]),
+                    drs=int(c.get("drs", 0)),
+                )
                 for c in last_pos
             ]
         self._last_timing = -1e9      # força a emissão da torre no próximo tick
@@ -242,8 +308,27 @@ class Runner:
         out: list[Any] = []
         if self._last_positions:
             out.append(Positions(t=now, cars=list(self._last_positions)))
+        if self._last_weather:
+            out.append(WeatherMsg(t=now, w=self._last_weather))
         rows = [TowerRow(**r.model_dump()) for r in self.tower.snapshot(now=now)]
         out.append(Timing(t=now, rows=rows))
+
+        # Envia histórico recente de eventos de Race Control
+        for rc in self._rc_history:
+            out.append(rc)
+
+        # Envia histórico recente de rádios para que a aba não comece vazia
+        for r_item in getattr(self.radio_mgr, "history", []):
+            out.append(Radio(
+                t=now,
+                item=RadioItem(
+                    n=r_item["n"],
+                    url=r_item["url"],
+                    text=r_item.get("text"),
+                    translation=r_item.get("translation"),
+                    state=r_item.get("state", "ready"),
+                ),
+            ))
         return out
 
     def _progress(self, x: float, y: float) -> float:
@@ -262,12 +347,45 @@ class Runner:
             self.stats.events_emitted += 1
             if e.kind == "positions":
                 cars = [
-                    CarPos(n=c["n"], x=c["x"], y=c["y"],
-                           p=self._progress(c["x"], c["y"]))
+                    CarPos(
+                        n=c["n"],
+                        x=c["x"],
+                        y=c["y"],
+                        p=self._progress(c["x"], c["y"]),
+                        drs=int(c.get("drs", 0)),
+                    )
                     for c in e.payload
                 ]
                 self._last_positions = cars
                 out.append(Positions(t=e.t, cars=cars))
+            elif e.kind == "radio":
+                p = e.payload
+                if isinstance(p, dict) and "recording_url" in p and "driver_number" in p:
+                    num = int(p["driver_number"])
+                    url = str(p["recording_url"])
+                    item = self.radio_mgr.get_or_create(num, url)
+                    out.append(Radio(
+                        t=e.t,
+                        item=RadioItem(
+                            n=item["n"],
+                            url=item["url"],
+                            text=item.get("text"),
+                            translation=item.get("translation"),
+                            state=item.get("state", "transcribing"),
+                        ),
+                    ))
+            elif e.kind == "weather":
+                if isinstance(e.payload, dict):
+                    w = self._parse_weather(e.payload)
+                    self._last_weather = w
+                    out.append(WeatherMsg(t=e.t, w=w))
+            elif e.kind == "race_control":
+                if isinstance(e.payload, dict):
+                    rc_item = RaceControl(t=e.t, event=self._parse_race_control(e.payload))
+                    self._rc_history.append(rc_item)
+                    if len(self._rc_history) > 30:
+                        self._rc_history.pop(0)
+                    out.append(rc_item)
 
         now = self.clock.now()
         if now - self._last_timing >= self.TIMING_EVERY:
@@ -277,6 +395,29 @@ class Runner:
                 for r in self.tower.snapshot(now=now)
             ]
             out.append(Timing(t=now, rows=rows))
+
+            # Emite cálculo de estratégia a cada 2 segundos
+            if not hasattr(self, "_last_strat") or now - self._last_strat >= 2.0:
+                self._last_strat = now
+                preds = self.strategy_engine.grid_predictions(self.tower)
+                if preds:
+                    items = [
+                        StrategyItem(
+                            n=p.driver_number,
+                            code=p.code,
+                            current_pos=p.current_pos,
+                            predicted_return_pos=p.predicted_return_pos,
+                            gap_to_leader=p.gap_to_leader,
+                            pit_loss_s=p.pit_loss_s,
+                            rejoin_behind_code=p.rejoin_behind_code,
+                            rejoin_ahead_code=p.rejoin_ahead_code,
+                            undercut_target=p.undercut_target,
+                            undercut_viable=p.undercut_viable,
+                            insight=p.insight,
+                        )
+                        for p in preds
+                    ]
+                    out.append(StrategyMsg(t=now, predictions=items))
         return out
 
     @property

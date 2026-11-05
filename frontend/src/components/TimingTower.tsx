@@ -25,10 +25,13 @@ function fmtGap(v: number | null): string {
 interface Props {
   rows: TowerRow[];
   roster: Driver[];
+  selectedDrivers?: [number | null, number | null];
+  onSelectDriver?: (driverNumber: number) => void;
 }
 
-export function TimingTower({ rows, roster }: Props) {
+export function TimingTower({ rows, roster, selectedDrivers = [null, null], onSelectDriver }: Props) {
   const byNumber = new Map(roster.map((d) => [d.number, d]));
+  const [driverA, driverB] = selectedDrivers;
 
   return (
     <section className="panel flex min-h-0 flex-col" style={{ gridArea: "tower" }}>
@@ -55,14 +58,24 @@ export function TimingTower({ rows, roster }: Props) {
         {rows.map((r) => {
           const driver = byNumber.get(r.n);
           const out = r.status === "OUT";
+          const isA = r.n === driverA;
+          const isB = r.n === driverB;
+          const isSelected = isA || isB;
+
           return (
             <div
               key={r.n}
-              className="grid grid-cols-[24px_44px_1fr_52px_28px_24px] items-center gap-x-1 px-3 py-px text-[12px] leading-tight"
+              onClick={() => onSelectDriver?.(r.n)}
+              title={onSelectDriver ? `Clique para comparar telemetria (#${r.n} ${r.code})` : undefined}
+              className={`grid grid-cols-[24px_44px_1fr_52px_28px_24px] items-center gap-x-1 px-3 py-0.5 text-[12px] leading-tight transition-colors ${
+                onSelectDriver ? "cursor-pointer hover:bg-[#1a2130]" : ""
+              } ${isSelected ? (isA ? "bg-[#3671c6]/15 font-semibold" : "bg-[#ff8000]/15 font-semibold") : ""}`}
               style={{ opacity: out ? 0.45 : 1 }}
             >
-              <span className="num text-[11px]" style={{ color: "var(--color-muted)" }}>
+              <span className="num text-[11px] flex items-center gap-0.5" style={{ color: isSelected ? "var(--color-ink)" : "var(--color-muted)" }}>
                 {r.pos ?? (out ? "OUT" : "–")}
+                {isA && <span className="text-[9px] px-1 rounded bg-[#3671c6] text-white font-bold leading-none">A</span>}
+                {isB && <span className="text-[9px] px-1 rounded bg-[#ff8000] text-black font-bold leading-none">B</span>}
               </span>
               <span className="flex items-center gap-1 font-semibold">
                 <span

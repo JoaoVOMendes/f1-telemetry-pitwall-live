@@ -99,11 +99,27 @@ class RadioItem(BaseModel):
     state: Literal["transcribing", "translating", "ready", "rejected"] = "transcribing"
 
 
+class StrategyItem(BaseModel):
+    n: int
+    code: str
+    current_pos: int | None
+    predicted_return_pos: int | None
+    gap_to_leader: float | None
+    pit_loss_s: float
+    rejoin_behind_code: str | None = None
+    rejoin_ahead_code: str | None = None
+    undercut_target: str | None = None
+    undercut_viable: bool = False
+    insight: str
+
+
 class RaceControlEvent(BaseModel):
-    category: Literal["Flag", "SafetyCar", "VSC", "DRS", "Other"]
+    category: str = Field(description="Categoria (Flag, SafetyCar, VSC, Drs, SessionStatus, Other)")
     flag: str | None = None
     message: str
     scope: str | None = None
+    sector: int | None = None
+    driver_number: int | None = None
 
 
 class Weather(BaseModel):
@@ -111,6 +127,9 @@ class Weather(BaseModel):
     track_c: float | None = None
     humidity: float | None = None
     rain: bool | None = None
+    wind_speed: float | None = None
+    wind_direction: int | None = None
+    pressure: float | None = None
 
 
 class SourceHealth(BaseModel):
@@ -167,6 +186,12 @@ class Radio(BaseModel):
     item: RadioItem
 
 
+class StrategyMsg(BaseModel):
+    kind: Literal["strategy"] = "strategy"
+    t: float
+    predictions: list[StrategyItem]
+
+
 class RaceControl(BaseModel):
     kind: Literal["race_control"] = "race_control"
     t: float
@@ -203,7 +228,7 @@ class Health(BaseModel):
 
 
 ServerMsg = Annotated[
-    Union[Hello, ClockMsg, Positions, Timing, Radio, RaceControl, WeatherMsg,
+    Union[Hello, ClockMsg, Positions, Timing, Radio, StrategyMsg, RaceControl, WeatherMsg,
           Telemetry, Health],
     Field(discriminator="kind"),
 ]

@@ -6,6 +6,7 @@ O relógio manda: um evento é emitido quando `clock.now()` alcança o seu tempo
 
 from __future__ import annotations
 
+import bisect
 import time
 from collections import defaultdict
 from typing import Callable, Iterable
@@ -45,6 +46,33 @@ def build_timeline(fx: Fixture, hz: float = 5.0) -> list[RawEvent]:
     """
     ev: list[RawEvent] = []
 
+    # Indexa telemetria de DRS de `car_data` para associar à posição dos carros
+    drs_times: dict[int, list[float]] = {}
+    drs_vals: dict[int, list[int]] = {}
+    for rec in fx.frame("car_data"):
+        ts = rec.get("date")
+        if not ts:
+            continue
+        t_cd = fx.session_time(ts)
+        if t_cd < 0:
+            continue
+        try:
+            dn = int(rec["driver_number"])
+            drs_times.setdefault(dn, []).append(t_cd)
+            drs_vals.setdefault(dn, []).append(int(rec.get("drs", 0)))
+        except (KeyError, ValueError, TypeError):
+            continue
+
+    def _get_car_drs(dn: int, t_pos: float) -> int:
+        times = drs_times.get(dn)
+        vals = drs_vals.get(dn)
+        if not times or not vals:
+            return 0
+        idx = bisect.bisect_right(times, t_pos) - 1
+        if idx < 0 or idx >= len(vals) or abs(t_pos - times[idx]) > 1.5:
+            return 0
+        return vals[idx]
+
     # --- posições, em lotes ---
     buckets: dict[int, list[dict]] = defaultdict(list)
     _dropped = 0
@@ -57,15 +85,16 @@ def build_timeline(fx: Fixture, hz: float = 5.0) -> list[RawEvent]:
             continue
         buckets[round(t * hz)].append(rec)
     for k in sorted(buckets):
+        t_bucket = round(k / hz, 6)
         # dois samples do mesmo piloto podem cair no mesmo lote — fica o último
         latest: dict[int, dict] = {}
         for r in buckets[k]:
             latest[int(r["driver_number"])] = r
         cars = [
-            {"n": n, "x": float(r["x"]), "y": float(r["y"])}
+            {"n": n, "x": float(r["x"]), "y": float(r["y"]), "drs": _get_car_drs(n, t_bucket)}
             for n, r in sorted(latest.items())
         ]
-        ev.append(RawEvent(t=round(k / hz, 6), kind="positions", payload=cars))
+        ev.append(RawEvent(t=t_bucket, kind="positions", payload=cars))
 
     # --- eventos pontuais ---
     # /intervals repete a mesma informação a ~5,6 Hz por piloto. 1 Hz basta para

@@ -107,6 +107,22 @@ export function TrackMap({ track, cars, roster }: Props) {
       const driver = byNumber.get(car.n);
       const px = tx(x);
       const py = ty(y);
+
+      // Indicador de DRS ativo (valores F1 OpenF1: 10, 12, 14 indicam asa traseira aberta)
+      const hasDrs = car.drs === 10 || car.drs === 12 || car.drs === 14;
+      if (hasDrs) {
+        ctx.beginPath();
+        ctx.arc(px, py, 11, 0, Math.PI * 2);
+        ctx.strokeStyle = "#10b981"; // verde esmeralda DRS
+        ctx.lineWidth = 2.5;
+        ctx.stroke();
+
+        ctx.fillStyle = "#10b981";
+        ctx.font = "bold 8px monospace";
+        ctx.textAlign = "center";
+        ctx.fillText("DRS", px, py - 13);
+      }
+
       ctx.beginPath();
       ctx.arc(px, py, 7, 0, Math.PI * 2);
       ctx.fillStyle = driver?.color ?? "#8b98a9";
@@ -114,6 +130,7 @@ export function TrackMap({ track, cars, roster }: Props) {
       ctx.lineWidth = 2;
       ctx.strokeStyle = "#0b0e14";
       ctx.stroke();
+
       if (car.pit === 1) {
         ctx.beginPath();
         ctx.arc(px, py, 10, 0, Math.PI * 2);

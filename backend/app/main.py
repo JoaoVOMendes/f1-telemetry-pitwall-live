@@ -18,10 +18,11 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import TypeAdapter
 
 from .contracts import ClientMsg, Pause, Play, Rate, Seek, SubTelemetry
+from .domain.voice import EngineerVoice
 from .health import HealthMonitor
 from .logging import get_logger
 from .runner import Runner
@@ -44,6 +45,7 @@ class Hub:
         self.runner = runner
         self.queues: set[asyncio.Queue] = set()
         self._task: asyncio.Task | None = None
+        self._scheduled_radios: set[str] = set()
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -52,6 +54,32 @@ class Hub:
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self.queues.discard(q)
+
+    def broadcast_sync(self, msg: Any) -> None:
+        """Envia mensagem serializada para todas as filas conectadas."""
+        payload = msg.model_dump(mode="json") if hasattr(msg, "model_dump") else msg
+        for q in list(self.queues):
+            if not q.full():
+                q.put_nowait(payload)
+
+    def switch_runner(self, new_runner: Runner) -> None:
+        """Substitui o runner ativo de forma thread-safe e sincroniza clientes."""
+        old_runner = self.runner
+        self.runner = new_runner
+        self.runner.play()
+
+        # Envia Hello e snapshots da nova sessão para todos os clientes
+        self.broadcast_sync(self.runner.hello())
+        for m in self.runner.snapshot_messages():
+            if hasattr(m, "kind") and m.kind == "radio" and hasattr(m, "item") and m.item.state == "transcribing":
+                self._schedule_radio_processing(m.item.n, m.item.url)
+            self.broadcast_sync(m)
+        self.broadcast_sync({
+            "kind": "clock",
+            "t": round(self.runner.clock.now(), 3),
+            "rate": self.runner.clock.rate,
+            "playing": self.runner.clock.playing,
+        })
 
     async def broadcast_loop(self) -> None:
         tick = self.runner.TICK
@@ -62,11 +90,42 @@ class Hub:
             except Exception:
                 continue
             for m in msgs:
+                # Se for evento de rádio ainda sem transcrição, dispara processamento em background
+                if hasattr(m, "kind") and m.kind == "radio" and hasattr(m, "item") and m.item.state == "transcribing":
+                    self._schedule_radio_processing(m.item.n, m.item.url)
                 payload = m.model_dump(mode="json")
                 for q in list(self.queues):
                     if q.full():
                         continue
                     q.put_nowait(payload)
+
+    def _schedule_radio_processing(self, driver_number: int, url: str) -> None:
+        if url in self._scheduled_radios:
+            return
+        self._scheduled_radios.add(url)
+
+        async def _job():
+            try:
+                loop = asyncio.get_running_loop()
+                # Executa no threadpool para não travar o loop de WebSocket do FastAPI
+                item = await loop.run_in_executor(None, self.runner.radio_mgr.process_radio, driver_number, url)
+                if item and item.get("state") in ("ready", "rejected"):
+                    from .contracts import Radio, RadioItem
+                    update_msg = Radio(
+                        t=self.runner.clock.now(),
+                        item=RadioItem(
+                            n=item["n"],
+                            url=item["url"],
+                            text=item.get("text"),
+                            translation=item.get("translation"),
+                            state=item.get("state", "ready"),
+                        ),
+                    )
+                    self.broadcast_sync(update_msg)
+            except Exception as e:
+                log.warning("Falha na transcrição de rádio em background: %s", e)
+
+        asyncio.create_task(_job())
 
     def start(self) -> None:
         if self._task is None:
@@ -118,10 +177,20 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
     app.state.runner = runner
     app.state.hub = hub
     app.state.health = HealthMonitor()
+    app.state.voice = EngineerVoice()
+
+    @app.get("/tts")
+    async def tts_endpoint(text: str, fx: bool = True) -> Any:
+        """Sintetiza uma fala de rádio em MP3 com efeito de rádio de equipe e retorna o áudio."""
+        path = await app.state.voice.synthesize(text, radio_fx=fx)
+        if not path or not path.exists():
+            return JSONResponse({"error": "Falha na síntese"}, status_code=500)
+        return FileResponse(path, media_type="audio/mpeg")
 
     @app.get("/health")
     async def health() -> JSONResponse:
-        state = runner.state()
+        current_runner = hub.runner
+        state = current_runner.state()
         state["clients"] = len(hub.queues)
         state["sources"] = [s.model_dump() for s in app.state.health.snapshot()]
         state["degraded"] = app.state.health.is_degraded()
@@ -139,9 +208,73 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
     @app.get("/track")
     async def track() -> JSONResponse:
         """Centroline em metros — o cliente desenha e projeta localmente."""
-        if runner.track is None:
+        current_runner = hub.runner
+        if current_runner.track is None:
             return JSONResponse({"error": "sem traçado para este circuito"}, status_code=404)
-        return JSONResponse(runner.track.to_dict())
+        return JSONResponse(current_runner.track.to_dict())
+
+    @app.get("/sessions")
+    async def get_sessions(year: int = 2024) -> JSONResponse:
+        """Lista fixtures locais disponíveis e sessões históricas da OpenF1."""
+        from .domain.session_catalog import fetch_openf1_sessions, list_local_fixtures
+        fixtures_dir = Path(__file__).resolve().parents[2] / "data" / "fixtures"
+        locals_list = list_local_fixtures(fixtures_dir)
+        remote_list = fetch_openf1_sessions(year=year)
+        return JSONResponse({
+            "current": hub.runner.fixture.session.get("circuit"),
+            "local": [
+                {
+                    "id": s.id,
+                    "name": s.name,
+                    "circuit": s.circuit,
+                    "year": s.year,
+                    "tier": s.tier,
+                    "path": s.path,
+                }
+                for s in locals_list
+            ],
+            "remote": remote_list,
+        })
+
+    @app.post("/sessions/switch")
+    async def switch_session(fixture_id: str) -> JSONResponse:
+        """Troca a sessão/corrida ativa em tempo real sem derrubar o servidor."""
+        from .domain.session_catalog import list_local_fixtures
+        fixtures_dir = Path(__file__).resolve().parents[2] / "data" / "fixtures"
+        locals_list = list_local_fixtures(fixtures_dir)
+
+        # Localiza o arquivo da fixture
+        target = next((s for s in locals_list if s.id == fixture_id or Path(s.path).stem.replace(".json", "") == fixture_id), None)
+        if not target:
+            return JSONResponse({"ok": False, "error": f"Fixture '{fixture_id}' não encontrada no acervo local"}, status_code=404)
+
+        try:
+            new_runner = Runner(target.path)
+            hub.switch_runner(new_runner)
+            app.state.runner = new_runner
+            log.info("Sessão trocada com sucesso para %s (%s)", target.name, target.path)
+            return JSONResponse({
+                "ok": True,
+                "circuit": new_runner.fixture.session.get("circuit"),
+                "year": new_runner.fixture.session.get("year"),
+                "name": target.name,
+            })
+        except Exception as e:
+            log.error("Erro ao alternar para fixture %s: %s", target.path, e)
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+    @app.post("/sessions/download")
+    async def download_session(session_key: int) -> JSONResponse:
+        """Baixa uma nova corrida da OpenF1 sob demanda para o acervo local."""
+        from .domain.session_catalog import download_openf1_fixture
+        fixtures_dir = Path(__file__).resolve().parents[2] / "data" / "fixtures"
+        dest_file = fixtures_dir / f"openf1_{session_key}.json.gz"
+        try:
+            download_openf1_fixture(session_key=session_key, out_path=dest_file, minutes=3.0, offset_min=5.0)
+            return JSONResponse({"ok": True, "path": str(dest_file), "id": f"openf1_{session_key}"})
+        except Exception as e:
+            log.error("Erro ao baixar GP %d: %s", session_key, e)
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
     @app.websocket("/ws")
     async def ws_endpoint(ws: WebSocket) -> None:
@@ -150,11 +283,15 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         log.info("cliente conectado (%d no total)", len(hub.queues))
         sender: asyncio.Task | None = None
         try:
-            await ws.send_json(runner.hello().model_dump(mode="json"))
-            for msg in runner.snapshot_messages():
+            curr = hub.runner
+            await ws.send_json(curr.hello().model_dump(mode="json"))
+            for msg in curr.snapshot_messages():
+                # Dispara transcrição de rádios do histórico inicial que ainda estejam pendentes
+                if hasattr(msg, "kind") and msg.kind == "radio" and hasattr(msg, "item") and msg.item.state == "transcribing":
+                    hub._schedule_radio_processing(msg.item.n, msg.item.url)
                 await ws.send_json(msg.model_dump(mode="json"))
-            await ws.send_json({"kind": "clock", "t": round(runner.clock.now(), 3),
-                                "rate": runner.clock.rate, "playing": runner.clock.playing})
+            await ws.send_json({"kind": "clock", "t": round(curr.clock.now(), 3),
+                                "rate": curr.clock.rate, "playing": curr.clock.playing})
 
             async def _sender() -> None:
                 while True:
@@ -164,23 +301,24 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             sender = asyncio.create_task(_sender())
             while True:
                 raw = await ws.receive_json()
+                curr = hub.runner
                 try:
                     cmd = _CLIENT.validate_python(raw)
                 except Exception:
                     cmd = None
                 if isinstance(cmd, SubTelemetry):
-                    msg = runner.telemetry_window(cmd.drivers, cmd.frm, cmd.to)
+                    msg = curr.telemetry_window(cmd.drivers, cmd.frm, cmd.to)
                     await ws.send_json(msg.model_dump(mode="json"))
                     continue
                 if cmd is not None:
-                    _handle(runner, raw)
+                    _handle(curr, raw)
                     if isinstance(cmd, Seek):
                         # o cliente que saltou não pode esperar o próximo tick
-                        for msg in runner.snapshot_messages():
+                        for msg in curr.snapshot_messages():
                             await ws.send_json(msg.model_dump(mode="json"))
-                await ws.send_json({"kind": "clock", "t": round(runner.clock.now(), 3),
-                                    "rate": runner.clock.rate,
-                                    "playing": runner.clock.playing})
+                await ws.send_json({"kind": "clock", "t": round(curr.clock.now(), 3),
+                                    "rate": curr.clock.rate,
+                                    "playing": curr.clock.playing})
         except WebSocketDisconnect:
             pass
         except Exception:

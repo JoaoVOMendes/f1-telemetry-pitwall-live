@@ -1,77 +1,49 @@
 # BRIEFING DE PROJETO: F1 TELEMETRY PITWALL LIVE
-*Gerado pelo IdeaForge · revisado em 2026-11-03 (v1.1)*
-
-> **Leia primeiro:** [`README.md`](README.md) — mapa da documentação e fatos canônicos.
-> Este documento descreve **por que** o projeto existe. O **como** está em
-> [`ARQUITETURA_TECNICA.md`](ARQUITETURA_TECNICA.md) e o **quando** em [`PLANO_E_DECISOES.md`](PLANO_E_DECISOES.md).
+*Gerado automaticamente pelo IdeaForge para desenvolvimento no Antigravity*
 
 ---
 
 ## 🎯 1. Visão Geral
+Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Tempo Real para Fórmula 1 (estilo Pit Wall de equipe), integrando OpenF1 API, F1 Live Timing SignalR, FastF1 (modo replay histórico 24/7) e Engenheiro de Corrida com IA (tradução de rádios de equipe ao vivo e análise de estratégia em PT-BR).
 
-Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Tempo Real para Fórmula 1 (estilo Pit Wall de equipe), integrando **OpenF1 API** (ao vivo e histórico 2023+), **Jolpica + GeoJSON** (histórico completo), **F1 Live Timing SignalR** (opcional, experimental) e um **Engenheiro de Corrida IA** (tradução de rádios de equipe ao vivo e análise de estratégia em PT-BR).
-
-- **Estágio:** Documentação concluída · implementação não iniciada (~15%)
-- **Viabilidade:** **9,0/10** com o MVP recortado · 7,0/10 com o escopo original completo
-- **Diretório de Trabalho:** `E:\IdeaForge\projects\f1-telemetry-pitwall-live`
-- **URLs previstas:** frontend `http://localhost:5174` · backend `http://localhost:8000`
+- **Estágio:** Planejado / Arquitetura Pronta (10%)
+- **Viabilidade Calculada:** 9.5/10
+- **Diretório de Trabalho no disco E:** `E:\IdeaForge\projects\f1-telemetry-pitwall-live`
+- **URL da Interface:** http://localhost:5174
 
 ---
 
 ## 📋 2. Progresso Atual
-
 ### O que já foi feito:
-- [X] Mapeamento técnico das fontes de F1 e **validação empírica** (OpenF1, Jolpica, GeoJSON) — 2026-11-03
-- [X] Arquitetura híbrida definida, com **dois níveis de fidelidade** (Tier A / Tier B)
-- [X] Estruturação das pastas do projeto
-- [X] Documentação técnica completa: arquitetura, plano, decisões e viabilidade
-- [X] Levantamento do ambiente (Python 3.12, Node 24, ffmpeg, sem GPU CUDA)
+- [X] Mapeamento técnico e validação das APIs de F1 em tempo real (OpenF1 REST API, F1 SignalR Live Stream e FastF1)
+- [X] Arquitetura de sistema híbrido definida (Modo Ao Vivo para dias de GP + Modo Replay Simulado para testes 24/7 com corridas passadas)
+- [X] Estruturação completa do projeto, notas de engenharia e briefing no IdeaForge
 
-### O que está validado (medido, não presumido):
-- ⚡ **OpenF1**: 619 sessões (2023 → 2027), telemetria a **5,6 Hz**, 22 clipes de rádio por corrida com MP3 público
-- ⚡ **Jolpica**: resultados, voltas e pit stops de 1950 até hoje
-- ⚡ **GeoJSON**: 40 circuitos com geometria real, licença MIT
-- ⚡ **Ambiente**: todas as dependências resolvem em Python 3.12, custo total R$ 0
-
-### O que ainda não existe:
-- Fase 4 (ingestão ao vivo), Fase 5 (rádio) e Fase 6 (estratégia/IA).
-- O painel do Engenheiro IA é um placeholder na UI.
-
-### Status em 2026-11-04
-- Fases 0, 1, 2 e 3 concluídas · servidor e dashboard no ar com controles de transporte · 142 testes · cobertura 95%.
+### O que está funcionando:
+- ⚡ Especificação dos endpoints OpenF1 (/car_data, /location, /intervals, /stints, /team_radio, /race_control) e arquitetura WebSocket
 
 ---
 
 ## 🛠️ 3. Tecnologias Selecionadas
-
-- **OpenF1 API** [🟢 VALIDADA] — fonte do Tier A: telemetria (~5,6 Hz), coordenadas GPS, pneus, intervalos, rádios.
-- **Jolpica + GeoJSON de circuitos** [🟢 VALIDADA] — fonte do Tier B: cobertura de 1950 a hoje a custo zero.
-- **SignalR oficial** [🟡 OPCIONAL] — baixa latência, mas exige assinatura F1TV e acesso não documentado. Fora do caminho crítico.
-- **FastF1** [🟡 OPCIONAL] — desde a v3.9.0 exige assinatura F1TV. Só útil para replay pré-2023.
-- **FastAPI + Uvicorn (WebSockets)** [🟢 ESTÁVEL] — backend assíncrono; emite posições a **10 Hz** e telemetria sob demanda, com interpolação a 60 fps no cliente.
-- **React + Tailwind CSS + HTML5 Canvas + uPlot** [🟢 ESTÁVEL] — dashboard escuro, mapa 2D e gráficos comparativos em canvas.
-- **faster-whisper (`distil-small.en`)** [🟢 ESTÁVEL] — transcrição dos rádios em inglês, em CPU.
-- **Gemini 2.5 Flash** [🟢 ESTÁVEL] — tradução contextual e Engenheiro de Corrida IA.
-- **Piper (TTS local)** [🟡 FORA DO MVP] — narração PT-BR opcional, offline.
+- **OpenF1 API & FastF1** [🟢 ESTÁVEL]: Ingestão gratuita de telemetria ao vivo (~3.7Hz), GPS na pista, pneus, rádios e replay histórico.
+- **FastAPI + WebSockets** [🟢 ESTÁVEL]: Motor assíncrono em Python para streaming em tempo real e simulador de replay de corridas passadas.
+- **React + Tailwind CSS + Canvas 2D** [🟢 ESTÁVEL]: Dashboard estilo Pit Wall com Timing Tower, Mapa 2D da pista a 60fps e gráficos Head-to-Head.
+- **Faster-Whisper + Gemini + Edge-TTS** [🟢 ESTÁVEL]: Transcrição automática dos rádios de equipe em inglês, tradução técnica e voz do Engenheiro IA em PT-BR.
 
 ---
 
 ## ⚡ 4. Requisitos e Pontos Definidos
-
-- Consumir telemetria de Fórmula 1 em tempo real (velocidade, RPM, marcha, acelerador, freio, DRS e posição X/Y na pista)
-- Exibir Timing Tower completa (posições, gaps, intervalos, setores, compostos de pneus e idade)
-- Renderizar Mapa 2D interativo com a posição ao vivo dos 20 pilotos
-- Incluir **Modo Replay / Simulador** com relógio controlável (`play`/`pause`/`seek`/`rate`), funcionando mesmo sem corrida ao vivo
-- Transcrever e traduzir rádios de equipe automaticamente para português *(narração por voz fora do MVP)*
-- Calcular janela de Pit Stop (Undercut/Overcut) e degradação de pneus, com premissas visíveis na UI
-
-### Limites declarados
-- **Setores** são derivados de splits geográficos (±0,1 s), não do feed oficial de cronometragem
-- **Rádio** existe apenas de 2023 em diante (não há áudio público anterior)
-- **Tier B** (pré-2023) não tem compostos de pneu, clima nem rádio — a UI mostra `—`, nunca dado inventado
+- Consumir telemetria de Fórmula 1 em tempo real (velocidade, RPM, marcha, acelerador, freio, DRS e posição X/Y na pista) via OpenF1 API
+- Exibir Timing Tower completa (posições, gaps, intervalos, setores roxo/verde/amarelo, compostos de pneus e voltas de uso)
+- Renderizar Mapa 2D interativo do circuito com movimentação em tempo real dos 20 carros
+- Modo Replay / Simulador Histórico com FastF1 + OpenF1 para assistir e testar com qualquer GP passado a qualquer hora
+- Rádios de equipe (/team_radio) transcritos, traduzidos e dublados em português automaticamente (Whisper + Gemini + Edge-TTS)
+- Calculadora estratégica de Pit Stop (Undercut/Overcut) e alertas do Engenheiro de Corrida IA
 
 ---
 
-> **Instrução para agentes:** leia `README.md` → `PLANO_E_DECISOES.md` → `ARQUITETURA_TECNICA.md`
-> **antes** de `NOTES.md`. As versões anteriores a 2026-11-03 deste briefing e do `NOTES.md`
-> descreviam SignalR, FastF1 e TTS como caminho crítico — isso foi corrigido.
+## 💬 5. Comentários & Instruções do Usuário para esta Sessão:
+> **"olhar a pasta para ver o que foi feito e fazer resumo para dar continuidade"**
+
+---
+> **Instrução para o Agente Antigravity:** Abra o projeto em `E:\IdeaForge\projects\f1-telemetry-pitwall-live`. Dê prioridade imediata aos comentários e instruções do usuário descritos na seção 5 acima.

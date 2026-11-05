@@ -81,6 +81,47 @@ export interface Telemetry {
   to: number;
   series: TelemetrySeries[];
 }
+export interface RadioItem {
+  n: number;
+  url: string;
+  text: string | null;
+  translation: string | null;
+  state: "transcribing" | "translating" | "ready" | "rejected";
+}
+
+export interface StrategyItem {
+  n: number;
+  code: string;
+  current_pos: number | null;
+  predicted_return_pos: number | null;
+  gap_to_leader: number | null;
+  pit_loss_s: number;
+  rejoin_behind_code: string | null;
+  rejoin_ahead_code: string | null;
+  undercut_target: string | null;
+  undercut_viable: boolean;
+  insight: string;
+}
+
+export interface RaceControlEvent {
+  category: string;
+  flag: string | null;
+  message: string;
+  scope: string | null;
+  sector: number | null;
+  driver_number: number | null;
+}
+
+export interface Weather {
+  air_c: number | null;
+  track_c: number | null;
+  humidity: number | null;
+  rain: boolean | null;
+  wind_speed: number | null;
+  wind_direction: number | null;
+  pressure: number | null;
+}
+
 export type ServerMsg =
   | {
       kind: "hello";
@@ -94,4 +135,8 @@ export type ServerMsg =
   | { kind: "clock"; t: number; rate: number; playing: boolean }
   | { kind: "positions"; t: number; cars: CarPos[] }
   | { kind: "timing"; t: number; rows: TowerRow[] }
+  | { kind: "radio"; t: number; item: RadioItem }
+  | { kind: "strategy"; t: number; predictions: StrategyItem[] }
+  | { kind: "weather"; t: number; w: Weather }
+  | { kind: "race_control"; t: number; event: RaceControlEvent }
   | Telemetry;
