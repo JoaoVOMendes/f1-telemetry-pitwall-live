@@ -6,7 +6,7 @@
 ## 🎯 1. Visão Geral
 Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Tempo Real para Fórmula 1 (estilo Pit Wall de equipe), integrando OpenF1 API, F1 Live Timing SignalR, FastF1 (modo replay histórico 24/7) e Engenheiro de Corrida com IA (tradução de rádios de equipe ao vivo e análise de estratégia em PT-BR).
 
-- **Estágio:** Planejado / Arquitetura Pronta (10%)
+- **Estágio:** Pronto para Produção / Testes Reais (95%)
 - **Viabilidade Calculada:** 9.5/10
 - **Diretório de Trabalho no disco E:** `E:\IdeaForge\projects\f1-telemetry-pitwall-live`
 - **URL da Interface:** http://localhost:5174
@@ -15,12 +15,22 @@ Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Temp
 
 ## 📋 2. Progresso Atual
 ### O que já foi feito:
-- [X] Mapeamento técnico e validação das APIs de F1 em tempo real (OpenF1 REST API, F1 SignalR Live Stream e FastF1)
-- [X] Arquitetura de sistema híbrido definida (Modo Ao Vivo para dias de GP + Modo Replay Simulado para testes 24/7 com corridas passadas)
-- [X] Estruturação completa do projeto, notas de engenharia e briefing no IdeaForge
+- [X] Engine de Replay determinístico e simulação de relógio (play, pause, seek, 0.5x a 10x)
+- [X] Timing Tower em tempo real com intervalos (gap líder/à frente), compostos (S/M/H/I/W), voltas e setores S1/S2/S3
+- [X] Mapa 2D do traçado do circuito gerado por geometria real (Spa, México, etc.) com interpolação de posições
+- [X] Indicador ativo de DRS no Mapa 2D (halo verde e tag DRS quando o piloto aciona a asa móvel)
+- [X] Telemetria Head-to-Head comparativa ultra-rápida (uPlot) com seletor de pilotos interativo e gráfico de Delta de Velocidade (A - B)
+- [X] Seleção de pilotos por clique direto na torre de cronometragem com badges de equipe e botão VS Swap
+- [X] Catálogo de Sessões dinâmico com download e cache de dados de telemetria da OpenF1
+- [X] Pipeline de Rádio de Equipe com transcrição Whisper, tradução técnica contextual em PT-BR e voz neural TTS
+- [X] Cache persistente em SQLite para transcrições e áudios com política de retenção LRU e TTL (7 dias) para economia de disco
+- [X] Widget dinâmico de clima e condições de pista na TopBar (pista seca/molhada, temperatura pista/ar, umidade, vento e pressão)
+- [X] Ticker oficial de pista com status da prova (Bandeira Verde, Amarela, Vermelha, Safety Car, VSC) e janela suspensa com histórico completo de determinações da FIA
+- [X] Scripts de inicialização rápida em 1 clique (INICIAR_TUDO.bat, 1_INICIAR_BACKEND.bat, 2_INICIAR_FRONTEND.bat)
 
 ### O que está funcionando:
-- ⚡ Especificação dos endpoints OpenF1 (/car_data, /location, /intervals, /stints, /team_radio, /race_control) e arquitetura WebSocket
+- ⚡ Suporte a conexão WebSocket ao vivo direta com streaming da F1 oficial (SignalR / OpenF1 Live Stream)
+- ⚡ Modelos adicionais de VoiceStudio / TTS personalizado de pilotos específicos
 
 ---
 
@@ -43,7 +53,7 @@ Dashboard interativo de Telemetria, Live Timing e Estratégia de Corrida em Temp
 ---
 
 ## 💬 5. Comentários & Instruções do Usuário para esta Sessão:
-> **"olhar a pasta para ver o que foi feito e fazer resumo para dar continuidade"**
+> **"vamos ver o que falta"**
 
 ---
 > **Instrução para o Agente Antigravity:** Abra o projeto em `E:\IdeaForge\projects\f1-telemetry-pitwall-live`. Dê prioridade imediata aos comentários e instruções do usuário descritos na seção 5 acima.

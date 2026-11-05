@@ -43,7 +43,7 @@ body {
 
 .grid-app {
   display: grid;
-  grid-template-columns: 300px 1fr 260px;
+  grid-template-columns: 290px 1fr 310px;
   grid-template-rows: 58px 36px 30px 1fr 200px;
   grid-template-areas:
     "top top top"

@@ -28,10 +28,12 @@ interface Props {
 export function SessionSelectorModal({ isOpen, onClose, currentCircuit }: Props) {
   const [sessions, setSessions] = useState<SessionItem[]>([]);
   const [remoteSessions, setRemoteSessions] = useState<RemoteSessionItem[]>([]);
-  const [tab, setTab] = useState<"local" | "remote">("local");
+  const [tab, setTab] = useState<"local" | "remote" | "live">("local");
   const [loading, setLoading] = useState(false);
   const [downloadingKey, setDownloadingKey] = useState<number | null>(null);
   const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [connectingLive, setConnectingLive] = useState(false);
+  const [isLiveActive, setIsLiveActive] = useState(false);
 
   const fetchCatalog = () => {
     setLoading(true);
@@ -40,6 +42,7 @@ export function SessionSelectorModal({ isOpen, onClose, currentCircuit }: Props)
       .then((data) => {
         if (data.local) setSessions(data.local);
         if (data.remote) setRemoteSessions(data.remote);
+        if (data.is_live !== undefined) setIsLiveActive(data.is_live);
       })
       .catch((err) => console.error("Erro ao carregar sessões:", err))
       .finally(() => setLoading(false));
@@ -66,6 +69,22 @@ export function SessionSelectorModal({ isOpen, onClose, currentCircuit }: Props)
       .finally(() => setSwitchingId(null));
   };
 
+  const handleConnectLive = (sessionKey: number) => {
+    setConnectingLive(true);
+    fetch(`/sessions/switch_live?session_key=${sessionKey}`, { method: "POST" })
+      .then((r) => r.json())
+      .then((res) => {
+        if (res.ok) {
+          fetchCatalog();
+          onClose();
+        } else {
+          alert(`Falha ao conectar no modo ao vivo: ${res.error || "Erro desconhecido"}`);
+        }
+      })
+      .catch((err) => alert(`Erro de rede: ${err}`))
+      .finally(() => setConnectingLive(false));
+  };
+
   const handleDownload = (key: number) => {
     setDownloadingKey(key);
     fetch(`/sessions/download?session_key=${key}`, { method: "POST" })
@@ -90,16 +109,25 @@ export function SessionSelectorModal({ isOpen, onClose, currentCircuit }: Props)
         <div className="flex items-center justify-between pb-3 border-b border-zinc-800">
           <div>
             <h2 className="text-sm font-bold tracking-wider text-zinc-100 uppercase flex items-center gap-2">
-              🏁 ACERVO & DOWNLOAD DE GRANDES PRÊMIOS
+              🏁 ACERVO & CONEXÃO AO VIVO (PITWALL)
             </h2>
-            <div className="flex items-center gap-3 mt-1">
+            <div className="flex items-center gap-2 mt-1">
               <button
                 onClick={() => setTab("local")}
                 className={`text-xs font-semibold px-2 py-0.5 rounded transition-colors ${
                   tab === "local" ? "bg-zinc-800 text-sky-400 border border-sky-500/30" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
-                💾 ACERVO LOCAL ({sessions.length})
+                💾 REPLAY LOCAL ({sessions.length})
+              </button>
+              <button
+                onClick={() => setTab("live")}
+                className={`text-xs font-semibold px-2 py-0.5 rounded transition-colors flex items-center gap-1 ${
+                  tab === "live" ? "bg-rose-950/80 text-rose-300 border border-rose-500/40" : "text-zinc-500 hover:text-rose-400"
+                }`}
+              >
+                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                🔴 AO VIVO (OPENF1)
               </button>
               <button
                 onClick={() => setTab("remote")}
@@ -107,7 +135,7 @@ export function SessionSelectorModal({ isOpen, onClose, currentCircuit }: Props)
                   tab === "remote" ? "bg-zinc-800 text-sky-400 border border-sky-500/30" : "text-zinc-500 hover:text-zinc-300"
                 }`}
               >
-                🌐 BAIXAR DA OPENF1 ({remoteSessions.length})
+                🌐 BAIXAR GP ({remoteSessions.length})
               </button>
             </div>
           </div>
@@ -122,6 +150,58 @@ export function SessionSelectorModal({ isOpen, onClose, currentCircuit }: Props)
         <div className="flex-1 overflow-y-auto py-3 space-y-2 custom-scroll pr-1">
           {loading ? (
             <div className="text-center py-8 text-zinc-500 text-xs">Consultando catálogo...</div>
+          ) : tab === "live" ? (
+            <div className="space-y-3">
+              <div className="p-3 rounded bg-rose-950/30 border border-rose-800/40 text-xs text-rose-200">
+                <div className="font-bold flex items-center gap-1.5 text-sm text-rose-100">
+                  <span className="w-2 h-2 rounded-full bg-rose-500 animate-ping" />
+                  CONEXÃO AO VIVO COM OPENF1 (LIVE STREAM)
+                </div>
+                <p className="text-[11px] text-zinc-300 mt-1">
+                  Conecta o PitWall ao feed de telemetria ao vivo da OpenF1 API (Token Bucket 1 req/s, taxa segura, anti-429).
+                </p>
+                {isLiveActive && (
+                  <div className="mt-2 text-emerald-400 font-semibold text-[11px] flex items-center gap-1">
+                    ✓ Modo Ao Vivo ativo no momento ({currentCircuit})
+                  </div>
+                )}
+              </div>
+
+              <div className="text-[11px] font-bold text-zinc-400 uppercase tracking-wider px-1">
+                Sessões disponíveis para conexão ao vivo:
+              </div>
+
+              {[
+                { key: 11404, name: "Grande Prêmio da Cidade do México 2026", circuit: "Mexico City", year: 2026 },
+                { key: 9636, name: "Grande Prêmio de São Paulo (Interlagos)", circuit: "Interlagos", year: 2024 },
+                { key: 9472, name: "Grande Prêmio do Bahrein (Sakhir)", circuit: "Sakhir", year: 2024 },
+              ].map((liveOpt) => (
+                <div
+                  key={liveOpt.key}
+                  className="p-3 rounded border border-zinc-800 bg-[#18181b] hover:border-zinc-700 text-xs flex items-center justify-between"
+                >
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center gap-2">
+                      <span className="font-bold text-zinc-100">{liveOpt.name}</span>
+                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-950/70 text-rose-300 border border-rose-800/50 font-mono font-bold">
+                        OPENF1 LIVE
+                      </span>
+                    </div>
+                    <span className="text-[11px] text-zinc-400">
+                      Circuito: {liveOpt.circuit} · Session Key #{liveOpt.key}
+                    </span>
+                  </div>
+
+                  <button
+                    onClick={() => handleConnectLive(liveOpt.key)}
+                    disabled={connectingLive}
+                    className="px-3 py-1.5 bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-700 text-white rounded text-xs font-bold transition-all flex items-center gap-1.5 shadow"
+                  >
+                    {connectingLive ? "⏳ Conectando..." : "🔴 Conectar Ao Vivo"}
+                  </button>
+                </div>
+              ))}
+            </div>
           ) : tab === "local" ? (
             sessions.length === 0 ? (
               <div className="text-center py-8 text-zinc-500 text-xs">Nenhuma sessão local encontrada.</div>

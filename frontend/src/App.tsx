@@ -111,6 +111,10 @@ export default function App() {
         radios={s.radios}
         strategy={s.strategy}
         roster={s.roster}
+        rows={s.rows}
+        selectedDriverNumber={effectiveDrivers?.[0] ?? null}
+        onSelectDriver={(n) => handleSelectDriverA(n)}
+        trackCondition={s.raceControl[0]?.flag ?? "green"}
       />
       <TelemetryCompare
         telemetry={s.telemetry}

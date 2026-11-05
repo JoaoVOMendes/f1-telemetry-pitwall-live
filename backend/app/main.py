@@ -26,6 +26,7 @@ from .domain.voice import EngineerVoice
 from .health import HealthMonitor
 from .logging import get_logger
 from .runner import Runner
+from .sources.live_runner import OpenF1LiveRunner
 
 _CLIENT = TypeAdapter(ClientMsg)
 log = get_logger("server")
@@ -156,17 +157,30 @@ def _handle(runner: Runner, raw: dict[str, Any]) -> None:
 
 
 def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> FastAPI:
-    path = fixture_path or os.environ.get("PITWALL_FIXTURE") or DEFAULT_FIXTURE
-    runner = Runner(path, speed=speed)
+    source_env = (os.environ.get("PITWALL_SOURCE") or "").lower()
+    live_key_env = os.environ.get("PITWALL_SESSION_KEY")
+    if source_env == "openf1":
+        sess_key = int(live_key_env) if live_key_env else 9472
+        runner: Any = OpenF1LiveRunner(session_key=sess_key)
+    else:
+        path = fixture_path or os.environ.get("PITWALL_FIXTURE") or DEFAULT_FIXTURE
+        runner = Runner(path, speed=speed)
+
     hub = Hub(runner)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app: FastAPI):
         runner.play()
         hub.start()
-        log.info("sessão carregada: %s %s · %d pilotos · %d eventos",
-                 runner.fixture.session["circuit"], runner.fixture.session["year"],
-                 len(runner.roster), len(runner.events))
+        if hasattr(runner, "fixture") and hasattr(runner.fixture, "session"):
+            circuit = runner.fixture.session.get("circuit", "F1")
+            year = runner.fixture.session.get("year", 2026)
+        elif hasattr(runner, "session"):
+            circuit = runner.session.get("circuit_short_name") or runner.session.get("circuit", "Live")
+            year = runner.session.get("year", 2026)
+        else:
+            circuit, year = "F1", 2026
+        log.info("sessão carregada: %s %s · %d pilotos", circuit, year, len(runner.roster))
         try:
             yield
         finally:
@@ -213,6 +227,46 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             return JSONResponse({"error": "sem traçado para este circuito"}, status_code=404)
         return JSONResponse(current_runner.track.to_dict())
 
+    @app.get("/strategy")
+    async def get_strategy() -> JSONResponse:
+        """Retorna previsões de pit stop, undercut/overcut e janelas de tráfego."""
+        from .domain.strategy import StrategyEngine
+        current_runner = hub.runner
+        circuit_name = "mexico_city"
+        if hasattr(current_runner, "fixture") and hasattr(current_runner.fixture, "session"):
+            circuit_name = current_runner.fixture.session.get("circuit", "mexico_city")
+        elif hasattr(current_runner, "session"):
+            circuit_name = current_runner.session.get("circuit_short_name", "mexico_city")
+
+        engine = StrategyEngine(circuit=str(circuit_name).lower().replace(" ", "_"))
+        # Verifica condição de pista (safety car etc)
+        condition = "green"
+        if hasattr(current_runner, "race_control") and hasattr(current_runner.race_control, "current_status"):
+            condition = current_runner.race_control.current_status()
+
+        predictions = engine.grid_predictions(current_runner.tower, condition=condition)
+        return JSONResponse({
+            "circuit": circuit_name,
+            "track_condition": condition,
+            "pit_lane_loss_s": engine.pit_delta.total_under_condition(condition),
+            "predictions": [
+                {
+                    "driver_number": p.driver_number,
+                    "code": p.code,
+                    "current_pos": p.current_pos,
+                    "predicted_return_pos": p.predicted_return_pos,
+                    "gap_to_leader": p.gap_to_leader,
+                    "pit_loss_s": p.pit_loss_s,
+                    "rejoin_behind_code": p.rejoin_behind_code,
+                    "rejoin_ahead_code": p.rejoin_ahead_code,
+                    "undercut_target": p.undercut_target,
+                    "undercut_viable": p.undercut_viable,
+                    "insight": p.insight,
+                }
+                for p in predictions
+            ]
+        })
+
     @app.get("/sessions")
     async def get_sessions(year: int = 2024) -> JSONResponse:
         """Lista fixtures locais disponíveis e sessões históricas da OpenF1."""
@@ -220,8 +274,16 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         fixtures_dir = Path(__file__).resolve().parents[2] / "data" / "fixtures"
         locals_list = list_local_fixtures(fixtures_dir)
         remote_list = fetch_openf1_sessions(year=year)
+        if hasattr(hub.runner, "fixture") and hasattr(hub.runner.fixture, "session"):
+            current_circuit = hub.runner.fixture.session.get("circuit")
+        elif hasattr(hub.runner, "session"):
+            current_circuit = hub.runner.session.get("circuit_short_name") or hub.runner.session.get("circuit", "Live")
+        else:
+            current_circuit = "F1"
+        is_live = isinstance(hub.runner, OpenF1LiveRunner)
         return JSONResponse({
-            "current": hub.runner.fixture.session.get("circuit"),
+            "current": current_circuit,
+            "is_live": is_live,
             "local": [
                 {
                     "id": s.id,
@@ -235,6 +297,26 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             ],
             "remote": remote_list,
         })
+
+    @app.post("/sessions/switch_live")
+    async def switch_live(session_key: int) -> JSONResponse:
+        """Conecta o dashboard diretamente à sessão ao vivo da OpenF1."""
+        try:
+            new_runner = OpenF1LiveRunner(session_key=session_key)
+            hub.switch_runner(new_runner)
+            app.state.runner = new_runner
+            circuit_name = new_runner.session.get("circuit_short_name") or new_runner.session.get("circuit", "Live")
+            log.info("Conectado ao vivo com sucesso à sessão OpenF1 %d (%s)", session_key, circuit_name)
+            return JSONResponse({
+                "ok": True,
+                "circuit": circuit_name,
+                "year": new_runner.session.get("year", 2026),
+                "name": f"Ao Vivo - {circuit_name}",
+                "live": True,
+            })
+        except Exception as e:
+            log.error("Erro ao conectar à sessão ao vivo %d: %s", session_key, e)
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
     @app.post("/sessions/switch")
     async def switch_session(fixture_id: str) -> JSONResponse:

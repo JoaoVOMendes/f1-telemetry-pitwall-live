@@ -29,14 +29,15 @@ BASE_URL = "https://api.openf1.org/v1"
 
 # Ordem de prioridade (menor número = maior prioridade)
 PRIORITY = {
-    "intervals": 1,
-    "position": 1,
-    "weather": 2,
-    "race_control": 3,
-    "laps": 4,
-    "stints": 5,
-    "pit": 5,
-    "team_radio": 6,
+    "location": 1,
+    "position": 2,
+    "intervals": 2,
+    "weather": 3,
+    "race_control": 4,
+    "laps": 5,
+    "stints": 6,
+    "pit": 6,
+    "team_radio": 7,
 }
 
 
@@ -118,7 +119,7 @@ class OpenF1LiveSource:
         return Capabilities(
             tier="A",
             telemetry=False,  # D-17: car_data desligado ao vivo
-            location=False,
+            location=True,
             radio=True,
             weather=True,
             sectors="exact",

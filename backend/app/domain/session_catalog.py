@@ -76,15 +76,25 @@ def list_local_fixtures(fixtures_dir: str | Path) -> list[AvailableSession]:
     return sorted(sessions, key=lambda s: (s.year, s.name), reverse=True)
 
 
-def fetch_openf1_sessions(year: int = 2024) -> list[dict[str, Any]]:
-    """Busca sessões de corrida da OpenF1 para exibição no catálogo."""
+# Cache em memória para consultas remotas (TTL de 300 segundos / 5 minutos)
+_SESSIONS_CACHE: dict[int, tuple[float, list[dict[str, Any]]]] = {}
+
+
+def fetch_openf1_sessions(year: int = 2024, ttl_seconds: float = 300.0) -> list[dict[str, Any]]:
+    """Busca sessões de corrida da OpenF1 com cache em memória (TTL) para resposta instantânea."""
+    now = time.time()
+    if year in _SESSIONS_CACHE:
+        cached_time, cached_data = _SESSIONS_CACHE[year]
+        if now - cached_time < ttl_seconds:
+            return cached_data
+
     url = f"https://api.openf1.org/v1/sessions?year={year}&session_name=Race"
     try:
         with httpx.Client(timeout=6.0) as client:
             resp = client.get(url)
             if resp.status_code == 200:
                 data = resp.json()
-                return [
+                results = [
                     {
                         "session_key": s["session_key"],
                         "circuit": s.get("circuit_short_name", s.get("location")),
@@ -96,8 +106,14 @@ def fetch_openf1_sessions(year: int = 2024) -> list[dict[str, Any]]:
                     }
                     for s in data
                 ]
+                _SESSIONS_CACHE[year] = (now, results)
+                return results
     except Exception as e:
         logger.warning("Erro ao consultar OpenF1 sessions: %s", e)
+
+    # Retorna o que houver em cache mesmo que expirado em caso de erro na rede
+    if year in _SESSIONS_CACHE:
+        return _SESSIONS_CACHE[year][1]
     return []
 
 
