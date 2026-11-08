@@ -1,4 +1,5 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { fmtClock } from "../lib/format";
 import type { Driver, RadioItem, StrategyItem, TowerRow } from "../types";
 import { PitWindowWidget } from "./PitWindowWidget";
 
@@ -10,6 +11,7 @@ interface Props {
   selectedDriverNumber?: number | null;
   onSelectDriver?: (n: number) => void;
   trackCondition?: string;
+  playing?: boolean;
 }
 
 export function RadioFeed({
@@ -20,15 +22,18 @@ export function RadioFeed({
   selectedDriverNumber = null,
   onSelectDriver = () => {},
   trackCondition = "green",
+  playing = false,
 }: Props) {
   const [tab, setTab] = useState<"pitwindow" | "strategy" | "radio">("radio");
   const [voiceMuted, setVoiceMuted] = useState(false);
   const [radioFx, setRadioFx] = useState(true);
-  const [autoPlayMode, setAutoPlayMode] = useState<"off" | "original" | "ptbr">("off");
+  const [autoPlayMode, setAutoPlayMode] = useState<"off" | "original" | "ptbr">("original");
   const [filterDriver, setFilterDriver] = useState<number | "all">("all");
   const [, setSpeakingText] = useState<string | null>(null);
+  const [activeRadio, setActiveRadio] = useState<RadioItem | null>(null);
   const audioRef = useRef<HTMLAudioElement | null>(null);
-  const lastPlayedUrlRef = useRef<string | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const playedUrlsRef = useRef<Set<string>>(new Set());
 
   const driverMap = useMemo(() => {
     const map = new Map<number, Driver>();
@@ -38,50 +43,119 @@ export function RadioFeed({
     return map;
   }, [roster]);
 
+  // Bipe acústico característico da transmissão oficial de Team Radio da Fórmula 1
+  const playF1RadioBeep = () => {
+    try {
+      const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+      if (!AudioCtx) return;
+      if (!audioCtxRef.current || audioCtxRef.current.state === "closed") {
+        audioCtxRef.current = new AudioCtx();
+      }
+      const ctx = audioCtxRef.current;
+      if (ctx.state === "suspended") {
+        ctx.resume().catch(() => {});
+      }
+      const now = ctx.currentTime;
+      // Duplo tom agudo característico do rádio de equipe da FIA/FOM
+      const osc1 = ctx.createOscillator();
+      const gain1 = ctx.createGain();
+      osc1.type = "sine";
+      osc1.frequency.setValueAtTime(2150, now);
+      gain1.gain.setValueAtTime(0.12, now);
+      gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.04);
+      osc1.connect(gain1);
+      gain1.connect(ctx.destination);
+      osc1.start(now);
+      osc1.stop(now + 0.045);
+
+      const osc2 = ctx.createOscillator();
+      const gain2 = ctx.createGain();
+      osc2.type = "sine";
+      osc2.frequency.setValueAtTime(2150, now + 0.055);
+      gain2.gain.setValueAtTime(0.12, now + 0.055);
+      gain2.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+      osc2.connect(gain2);
+      gain2.connect(ctx.destination);
+      osc2.start(now + 0.055);
+      osc2.stop(now + 0.10);
+    } catch {
+      // AudioContext restrito antes de interação do usuário
+    }
+  };
+
   // Função para tocar o rádio dublado em PT-BR (TTS)
-  const speakPtBr = (text: string) => {
+  const speakPtBr = (text: string, item?: RadioItem) => {
     if (voiceMuted || !text) return;
     setSpeakingText(text);
+    if (item) setActiveRadio(item);
     if (!audioRef.current) {
       audioRef.current = new Audio();
-      audioRef.current.onended = () => setSpeakingText(null);
-      audioRef.current.onerror = () => setSpeakingText(null);
     }
+    audioRef.current.onended = () => {
+      setSpeakingText(null);
+      setActiveRadio(null);
+    };
+    audioRef.current.onerror = () => {
+      setSpeakingText(null);
+      setActiveRadio(null);
+    };
     audioRef.current.src = `/tts?text=${encodeURIComponent(text)}&fx=${radioFx}`;
     audioRef.current.play().catch((err) => {
       console.warn("Reprodução de TTS bloqueada:", err);
       setSpeakingText(null);
+      setActiveRadio(null);
     });
   };
 
   // Função para tocar o áudio ORIGINAL direto da F1 / OpenF1
-  const playOriginalRadio = (url: string) => {
+  const playOriginalRadio = (url: string, item?: RadioItem) => {
     if (!url) return;
+    playF1RadioBeep();
+    if (item) setActiveRadio(item);
     if (!audioRef.current) {
       audioRef.current = new Audio();
-      audioRef.current.onended = () => setSpeakingText(null);
-      audioRef.current.onerror = () => setSpeakingText(null);
     }
-    audioRef.current.src = url;
-    audioRef.current.play().catch((err) => {
-      console.warn("Reprodução do áudio original bloqueada:", err);
+    audioRef.current.onended = () => {
       setSpeakingText(null);
-    });
+      setActiveRadio(null);
+    };
+    audioRef.current.onerror = () => {
+      setSpeakingText(null);
+      setActiveRadio(null);
+    };
+    audioRef.current.src = url;
+    // Pequeno atraso de 90ms para soar o bipe da F1 antes da fala
+    window.setTimeout(() => {
+      audioRef.current?.play().catch((err) => {
+        console.warn("Reprodução do áudio original bloqueada pelo navegador:", err);
+        setSpeakingText(null);
+        setActiveRadio(null);
+      });
+    }, 90);
   };
 
-  // Auto-play de novos rádios transmitidos durante a corrida
-  useState(() => {
-    if (autoPlayMode === "off" || radios.length === 0) return;
-    const latest = radios[0];
-    if (latest && latest.url && latest.url !== lastPlayedUrlRef.current) {
-      lastPlayedUrlRef.current = latest.url;
-      if (autoPlayMode === "original") {
-        playOriginalRadio(latest.url);
-      } else if (autoPlayMode === "ptbr" && latest.translation) {
-        speakPtBr(latest.translation);
+  // Quando pausado ou ao buscar (seek), memoriza rádios existentes para não disparar em lote
+  useEffect(() => {
+    if (!playing) {
+      for (let i = 0; i < radios.length; i++) {
+        playedUrlsRef.current.add(radios[i].url);
       }
     }
-  });
+  }, [playing, radios]);
+
+  // Auto-play de rádios disparados no segundo exato em que aconteceram durante a corrida
+  useEffect(() => {
+    if (autoPlayMode === "off" || !playing || radios.length === 0) return;
+    const latest = radios[0];
+    if (latest && latest.url && !playedUrlsRef.current.has(latest.url)) {
+      playedUrlsRef.current.add(latest.url);
+      if (autoPlayMode === "original") {
+        playOriginalRadio(latest.url, latest);
+      } else if (autoPlayMode === "ptbr" && latest.translation) {
+        speakPtBr(latest.translation, latest);
+      }
+    }
+  }, [radios, playing, autoPlayMode]);
 
   const filteredRadios = useMemo(() => {
     if (filterDriver === "all") return radios;
@@ -258,6 +332,21 @@ export function RadioFeed({
             </select>
           </div>
 
+          {/* Banner de Rádio Ao Vivo em Reprodução */}
+          {activeRadio && (
+            <div className="bg-sky-950/90 border border-sky-400 text-sky-100 px-2.5 py-1.5 rounded flex items-center justify-between mb-1.5 shadow-lg animate-pulse">
+              <div className="flex items-center gap-2">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 animate-ping" />
+                <span className="font-bold text-[10px] tracking-wider uppercase text-emerald-300">
+                  📻 TEAM RADIO AO VIVO · {driverMap.get(activeRadio.n)?.code ?? `#${activeRadio.n}`}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono text-sky-300 font-bold">
+                {activeRadio.t !== undefined ? fmtClock(activeRadio.t) : "TRANSMITINDO"}
+              </span>
+            </div>
+          )}
+
           <div className="flex-1 overflow-y-auto space-y-1.5 pr-1 custom-scroll">
             {filteredRadios.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-center text-zinc-500 py-6">
@@ -270,10 +359,15 @@ export function RadioFeed({
                 const driver = driverMap.get(r.n);
                 const teamColor = driver?.color || "#e10600";
                 const isReady = r.state === "ready";
+                const isPlayingThis = activeRadio?.url === r.url;
                 return (
                   <div
                     key={`${r.url}-${i}`}
-                    className="bg-[#141720] border border-zinc-800/70 hover:border-zinc-700 rounded p-1.5 text-xs flex flex-col gap-1 shadow-sm transition-colors"
+                    className={`border rounded p-1.5 text-xs flex flex-col gap-1 shadow-sm transition-all ${
+                      isPlayingThis
+                        ? "bg-sky-950/40 border-sky-400 ring-1 ring-sky-400"
+                        : "bg-[#141720] border-zinc-800/70 hover:border-zinc-700"
+                    }`}
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-1.5">
@@ -281,25 +375,34 @@ export function RadioFeed({
                         <span className="font-bold text-zinc-200 text-[11px]">
                           {driver?.code ?? `#${r.n}`}
                         </span>
-                        <span className="text-[10px] text-zinc-400 truncate max-w-[110px]">
+                        <span className="text-[10px] text-zinc-400 truncate max-w-[90px]">
                           {driver?.name ?? `Piloto #${r.n}`}
                         </span>
+                        {r.t !== undefined && (
+                          <span className="text-[9px] font-mono text-zinc-500 bg-zinc-900/80 px-1 rounded border border-zinc-800">
+                            {fmtClock(r.t)}
+                          </span>
+                        )}
                       </div>
                       
                       {/* Botões de Áudio: Original (EN) e Dublado (PT) */}
                       <div className="flex items-center gap-1 shrink-0">
                         {r.url && (
                           <button
-                            onClick={() => playOriginalRadio(r.url)}
-                            className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-sky-900/60 text-sky-300 border border-sky-800/40 transition-colors font-mono font-bold"
+                            onClick={() => playOriginalRadio(r.url, r)}
+                            className={`text-[9px] px-1.5 py-0.5 rounded transition-colors font-mono font-bold ${
+                              isPlayingThis
+                                ? "bg-emerald-600 text-white animate-pulse"
+                                : "bg-zinc-800 hover:bg-sky-900/60 text-sky-300 border border-sky-800/40"
+                            }`}
                             title="Ouvir áudio original da transmissão oficial de F1 (em inglês)"
                           >
-                            ▶ ORIGINAL
+                            {isPlayingThis ? "▶ TOCANDO" : "▶ ORIGINAL"}
                           </button>
                         )}
                         {isReady && r.translation && (
                           <button
-                            onClick={() => speakPtBr(r.translation!)}
+                            onClick={() => speakPtBr(r.translation!, r)}
                             className="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-emerald-900/60 text-emerald-300 border border-emerald-800/40 transition-colors font-mono font-bold"
                             title="Ouvir dublagem em Português (PT-BR) com voz do Engenheiro IA"
                           >

@@ -99,3 +99,14 @@ def test_live_clock_is_always_playing():
 def test_both_clocks_satisfy_protocol():
     assert isinstance(ReplayClock(), Clock)
     assert isinstance(LiveClock(wall=FakeMono()), Clock)
+
+
+def test_live_clock_noop_controls():
+    c = LiveClock(wall=FakeMono())
+    c.play()
+    assert c.playing is True
+    c.pause()
+    assert c.playing is True
+    c.seek(123.4)
+    c.set_rate(5.0)
+    assert c.rate == 1.0

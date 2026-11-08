@@ -124,6 +124,11 @@ class EngineerVoice:
         try:
             import edge_tts
 
+            import tempfile
+            import uuid
+
+            temp_raw = self.cache_dir / f"raw_{h}_{uuid.uuid4().hex[:6]}.mp3"
+
             communicate = edge_tts.Communicate(clean_text, self.voice, rate=rate, pitch=pitch)
             await communicate.save(str(temp_raw))
 
@@ -133,9 +138,15 @@ class EngineerVoice:
                 if not ok:
                     dest_file = temp_raw
                 elif temp_raw.exists():
-                    temp_raw.unlink(missing_ok=True)
+                    try:
+                        temp_raw.unlink(missing_ok=True)
+                    except Exception:
+                        pass
             else:
-                temp_raw.replace(dest_file)
+                try:
+                    temp_raw.replace(dest_file)
+                except Exception:
+                    dest_file = temp_raw
 
             logger.info("Voz de rádio gerada: %s (%d bytes)", dest_file.name, dest_file.stat().st_size)
             return dest_file

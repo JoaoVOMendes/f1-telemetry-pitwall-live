@@ -1,4 +1,4 @@
-﻿# ambiente
+# ambiente
 node_modules/
 dist/
 *.local
@@ -18,8 +18,12 @@ htmlcov/
 
 # dados derivados (não versionar cache bruto)
 data/cache/
+data/radio_cache/
+backend/data/
+*.sqlite
 *.mp3
 *.wav
+fastf1_live.txt
 
 # ferramentas
 .vscode/

@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import TypeAdapter
 
@@ -26,12 +27,19 @@ from .domain.voice import EngineerVoice
 from .health import HealthMonitor
 from .logging import get_logger
 from .runner import Runner
+from .sources.fastf1_signalr import FastF1SignalRRunner
 from .sources.live_runner import OpenF1LiveRunner
 
 _CLIENT = TypeAdapter(ClientMsg)
 log = get_logger("server")
 
-DEFAULT_FIXTURE = (
+_FULL_FX = (
+    Path(__file__).resolve().parents[2]
+    / "data"
+    / "fixtures"
+    / "mexico2026_full.json.gz"
+)
+DEFAULT_FIXTURE = _FULL_FX if _FULL_FX.exists() else (
     Path(__file__).resolve().parents[2]
     / "data"
     / "fixtures"
@@ -47,6 +55,7 @@ class Hub:
         self.queues: set[asyncio.Queue] = set()
         self._task: asyncio.Task | None = None
         self._scheduled_radios: set[str] = set()
+        self._radio_sem = asyncio.Semaphore(1)
 
     def subscribe(self) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=256)
@@ -84,6 +93,7 @@ class Hub:
 
     async def broadcast_loop(self) -> None:
         tick = self.runner.TICK
+        last_clock_emit = 0.0
         while True:
             await asyncio.sleep(tick)
             try:
@@ -100,6 +110,20 @@ class Hub:
                         continue
                     q.put_nowait(payload)
 
+            # Emite batimento regular do relógio a 2 Hz como heartbeat
+            now_loop = asyncio.get_running_loop().time()
+            if now_loop - last_clock_emit >= 0.5:
+                last_clock_emit = now_loop
+                clock_msg = {
+                    "kind": "clock",
+                    "t": round(self.runner.clock.now(), 3),
+                    "rate": self.runner.clock.rate,
+                    "playing": self.runner.clock.playing,
+                }
+                for q in list(self.queues):
+                    if not q.full():
+                        q.put_nowait(clock_msg)
+
     def _schedule_radio_processing(self, driver_number: int, url: str) -> None:
         if url in self._scheduled_radios:
             return
@@ -107,9 +131,10 @@ class Hub:
 
         async def _job():
             try:
-                loop = asyncio.get_running_loop()
-                # Executa no threadpool para não travar o loop de WebSocket do FastAPI
-                item = await loop.run_in_executor(None, self.runner.radio_mgr.process_radio, driver_number, url)
+                async with self._radio_sem:
+                    loop = asyncio.get_running_loop()
+                    # Executa 1 por vez no threadpool para não saturar a CPU/GIL durante o streaming
+                    item = await loop.run_in_executor(None, self.runner.radio_mgr.process_radio, driver_number, url)
                 if item and item.get("state") in ("ready", "rejected"):
                     from .contracts import Radio, RadioItem
                     update_msg = Radio(
@@ -159,9 +184,12 @@ def _handle(runner: Runner, raw: dict[str, Any]) -> None:
 def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> FastAPI:
     source_env = (os.environ.get("PITWALL_SOURCE") or "").lower()
     live_key_env = os.environ.get("PITWALL_SESSION_KEY")
-    if source_env == "openf1":
+    if source_env in ("signalr", "fastf1"):
+        circuit_env = os.environ.get("PITWALL_CIRCUIT", "Mexico City")
+        runner: Any = FastF1SignalRRunner(circuit_hint=circuit_env)
+    elif source_env == "openf1":
         sess_key = int(live_key_env) if live_key_env else 9472
-        runner: Any = OpenF1LiveRunner(session_key=sess_key)
+        runner = OpenF1LiveRunner(session_key=sess_key)
     else:
         path = fixture_path or os.environ.get("PITWALL_FIXTURE") or DEFAULT_FIXTURE
         runner = Runner(path, speed=speed)
@@ -188,6 +216,13 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             log.info("servidor encerrado")
 
     app = FastAPI(title="F1 PitWall Live", version="0.1.0", lifespan=lifespan)
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
     app.state.runner = runner
     app.state.hub = hub
     app.state.health = HealthMonitor()
@@ -226,6 +261,15 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         if current_runner.track is None:
             return JSONResponse({"error": "sem traçado para este circuito"}, status_code=404)
         return JSONResponse(current_runner.track.to_dict())
+
+    @app.get("/positions_timeline")
+    async def positions_timeline() -> JSONResponse:
+        """Timeline completa pré-carregada das posições dos carros para replay 100% liso."""
+        current_runner = hub.runner
+        if hasattr(current_runner, "positions_timeline"):
+            data = await asyncio.to_thread(current_runner.positions_timeline)
+            return JSONResponse(data)
+        return JSONResponse([])
 
     @app.get("/strategy")
     async def get_strategy() -> JSONResponse:
@@ -268,22 +312,29 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         })
 
     @app.get("/sessions")
-    async def get_sessions(year: int = 2024) -> JSONResponse:
-        """Lista fixtures locais disponíveis e sessões históricas da OpenF1."""
-        from .domain.session_catalog import fetch_openf1_sessions, list_local_fixtures
+    async def get_sessions(year: int = 2026) -> JSONResponse:
+        """Lista fixtures locais disponíveis e o calendário oficial da Fórmula 1 (2026, 2025, 2024)."""
+        from .domain.session_catalog import fetch_openf1_sessions, list_local_fixtures, get_season_calendar
         fixtures_dir = Path(__file__).resolve().parents[2] / "data" / "fixtures"
         locals_list = list_local_fixtures(fixtures_dir)
+        calendar_list = get_season_calendar(year=year, fixtures_dir=fixtures_dir)
         remote_list = fetch_openf1_sessions(year=year)
+        if not remote_list:
+            remote_list = calendar_list
+
         if hasattr(hub.runner, "fixture") and hasattr(hub.runner.fixture, "session"):
             current_circuit = hub.runner.fixture.session.get("circuit")
         elif hasattr(hub.runner, "session"):
             current_circuit = hub.runner.session.get("circuit_short_name") or hub.runner.session.get("circuit", "Live")
         else:
             current_circuit = "F1"
-        is_live = isinstance(hub.runner, OpenF1LiveRunner)
+        is_live = isinstance(hub.runner, (OpenF1LiveRunner, FastF1SignalRRunner))
+        is_signalr = isinstance(hub.runner, FastF1SignalRRunner)
         return JSONResponse({
             "current": current_circuit,
             "is_live": is_live,
+            "is_signalr": is_signalr,
+            "year": year,
             "local": [
                 {
                     "id": s.id,
@@ -292,11 +343,34 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
                     "year": s.year,
                     "tier": s.tier,
                     "path": s.path,
+                    "laps_total": s.laps_total,
+                    "is_full_race": s.is_full_race,
                 }
                 for s in locals_list
             ],
+            "calendar": calendar_list,
             "remote": remote_list,
         })
+
+    @app.post("/sessions/switch_signalr")
+    async def switch_signalr(circuit: str = "Mexico City") -> JSONResponse:
+        """Conecta o dashboard diretamente ao feed ao vivo oficial da F1 via SignalR."""
+        try:
+            new_runner = FastF1SignalRRunner(circuit_hint=circuit)
+            hub.switch_runner(new_runner)
+            app.state.runner = new_runner
+            log.info("Conectado ao vivo com sucesso ao feed SignalR da F1 (%s)", circuit)
+            return JSONResponse({
+                "ok": True,
+                "circuit": circuit,
+                "year": new_runner.session_info.get("year", 2024),
+                "name": f"SignalR F1 Oficial - {circuit}",
+                "live": True,
+                "source": "signalr",
+            })
+        except Exception as e:
+            log.error("Erro ao conectar ao SignalR: %s", e)
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
     @app.post("/sessions/switch_live")
     async def switch_live(session_key: int) -> JSONResponse:
@@ -316,6 +390,27 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             })
         except Exception as e:
             log.error("Erro ao conectar à sessão ao vivo %d: %s", session_key, e)
+            return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+    @app.post("/sessions/load_gp")
+    async def load_gp(circuit: str, year: int = 2026, round_num: int = 1) -> JSONResponse:
+        """Carrega qualquer Grande Prêmio do calendário (gerando a sessão completa se necessário)."""
+        from .domain.session_catalog import ensure_race_fixture
+        try:
+            target = ensure_race_fixture(circuit=circuit, year=year, round_num=round_num)
+            new_runner = Runner(target.path)
+            hub.switch_runner(new_runner)
+            app.state.runner = new_runner
+            log.info("GP carregado com sucesso: %s (%s)", target.name, target.path)
+            return JSONResponse({
+                "ok": True,
+                "circuit": new_runner.fixture.session.get("circuit"),
+                "year": new_runner.fixture.session.get("year"),
+                "name": target.name,
+                "fixture_id": target.id,
+            })
+        except Exception as e:
+            log.error("Erro ao carregar GP %s: %s", circuit, e)
             return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
     @app.post("/sessions/switch")
@@ -389,7 +484,7 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
                 except Exception:
                     cmd = None
                 if isinstance(cmd, SubTelemetry):
-                    msg = curr.telemetry_window(cmd.drivers, cmd.frm, cmd.to)
+                    msg = curr.telemetry_window(cmd.drivers, cmd.frm, cmd.to, lap=getattr(cmd, "lap", None))
                     await ws.send_json(msg.model_dump(mode="json"))
                     continue
                 if cmd is not None:
@@ -398,6 +493,12 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
                         # o cliente que saltou não pode esperar o próximo tick
                         for msg in curr.snapshot_messages():
                             await ws.send_json(msg.model_dump(mode="json"))
+                        hub.broadcast_sync({
+                            "kind": "clock",
+                            "t": round(curr.clock.now(), 3),
+                            "rate": curr.clock.rate,
+                            "playing": curr.clock.playing,
+                        })
                 await ws.send_json({"kind": "clock", "t": round(curr.clock.now(), 3),
                                     "rate": curr.clock.rate,
                                     "playing": curr.clock.playing})
@@ -421,7 +522,7 @@ app = create_app()
 def main() -> None:
     import uvicorn
 
-    uvicorn.run(app, host="127.0.0.1", port=int(os.environ.get("PORT", "8000")))
+    uvicorn.run(app, host="0.0.0.0", port=int(os.environ.get("PORT", "8000")))
 
 
 if __name__ == "__main__":

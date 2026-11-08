@@ -57,11 +57,27 @@ export interface TowerRow {
   status: "RUN" | "OUT" | "DNS" | "DSQ";
 }
 
+export interface TrackTurn {
+  n: number;
+  name: string;
+  x: number;
+  y: number;
+  p: number;
+}
+
+export interface TrackDrsZone {
+  id: number;
+  start_p: number;
+  end_p: number;
+  name?: string;
+}
+
 export interface Track {
   circuit: string;
   length_m: number;
   splits_m: number[];
-  drs_zones: number[][];
+  drs_zones: (number[] | TrackDrsZone)[];
+  turns?: TrackTurn[];
   xy: [number, number][];
 }
 
@@ -69,6 +85,7 @@ export interface Track {
 export interface TelemetrySeries {
   n: number;
   t: number[];
+  d?: number[];
   speed: number[];
   throttle: number[];
   brake: number[];
@@ -79,7 +96,16 @@ export interface Telemetry {
   kind: "telemetry";
   frm: number;
   to: number;
+  lap?: number | null;
   series: TelemetrySeries[];
+}
+
+export interface SubTelemetry {
+  kind: "sub_telemetry";
+  drivers: number[];
+  frm: number;
+  to: number;
+  lap?: number | null;
 }
 export interface RadioItem {
   n: number;
@@ -87,6 +113,7 @@ export interface RadioItem {
   text: string | null;
   translation: string | null;
   state: "transcribing" | "translating" | "ready" | "rejected";
+  t?: number;
 }
 
 export interface StrategyItem {
@@ -120,6 +147,32 @@ export interface Weather {
   wind_speed: number | null;
   wind_direction: number | null;
   pressure: number | null;
+}
+
+export interface PositionTimelineFrame {
+  t: number;
+  cars: {
+    n: number;
+    p: number;
+    drs: number;
+    pit: 0 | 1;
+  }[];
+}
+
+export interface CalendarItem {
+  round: number;
+  name: string;
+  circuit: string;
+  country: string;
+  date: string;
+  year: number;
+  status?: "finished" | "current" | "upcoming";
+  tier: "A" | "B";
+  is_local: boolean;
+  fixture_id?: string | null;
+  is_full_race?: boolean;
+  laps_total?: number;
+  has_track?: boolean;
 }
 
 export type ServerMsg =

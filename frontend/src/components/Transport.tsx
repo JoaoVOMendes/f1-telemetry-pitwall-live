@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { clamp, fmtClock, pct, seekStep } from "../lib/format";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { clamp, fmtClock, pct } from "../lib/format";
 import type { Span } from "../types";
 
 const RATES = [0.25, 0.5, 1, 2, 4, 8];
@@ -23,19 +23,79 @@ interface Props {
  */
 export function Transport({ t, playing, rate, span, onPlay, onPause, onSeek, onRate }: Props) {
   const [draft, setDraft] = useState<number | null>(null);
+  const [displayT, setDisplayT] = useState<number>(t);
+  const syncRef = useRef({ t, at: performance.now(), playing, rate, span });
+  const isDraggingRef = useRef(false);
+
+  useEffect(() => {
+    const sync = syncRef.current;
+    const now = performance.now();
+    const est = sync.t + (sync.playing ? ((now - sync.at) / 1000) * sync.rate : 0);
+    if (sync.playing !== playing || sync.rate !== rate || Math.abs(est - t) > 0.4) {
+      syncRef.current = { t, at: now, playing, rate, span };
+      setDisplayT(t);
+    } else {
+      syncRef.current.span = span;
+    }
+  }, [t, playing, rate, span]);
+
+  useEffect(() => {
+    if (!playing) {
+      setDisplayT(syncRef.current.t);
+      return;
+    }
+    const interval = window.setInterval(() => {
+      const sync = syncRef.current;
+      if (!sync.playing) return;
+      const now = performance.now();
+      const current = sync.t + ((now - sync.at) / 1000) * sync.rate;
+      const capped = sync.span ? Math.min(sync.span.end, current) : current;
+      setDisplayT(capped);
+    }, 100);
+    return () => window.clearInterval(interval);
+  }, [playing]);
 
   const lo = span?.start ?? 0;
   const hi = span?.end ?? lo + 1;
-  const value = draft ?? clamp(t, lo, hi);
-  const step = seekStep(hi - lo);
+  const value = draft ?? clamp(displayT, lo, hi);
+  const step = 0.1; // scrubber suave e responsivo
 
-  const commit = useCallback(
+  const commitSeek = useCallback(
     (v: number) => {
+      isDraggingRef.current = false;
       setDraft(null);
+      setDisplayT(v);
+      syncRef.current = {
+        t: v,
+        at: performance.now(),
+        playing,
+        rate,
+        span: syncRef.current.span,
+      };
       onSeek(v);
     },
-    [onSeek],
+    [onSeek, playing, rate],
   );
+
+  const handlePointerDown = () => {
+    isDraggingRef.current = true;
+  };
+
+  const handlePointerUp = (e: React.PointerEvent<HTMLInputElement>) => {
+    const v = Number((e.target as HTMLInputElement).value);
+    commitSeek(v);
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const v = Number(e.target.value);
+    if (!isDraggingRef.current) {
+      // Clique direto na barra sem arrastar: aplica o seek imediatamente!
+      commitSeek(v);
+    } else {
+      // Arrastando continuamente: atualiza apenas a prévia visual
+      setDraft(v);
+    }
+  };
 
   const toggle = useCallback(() => {
     if (playing) onPause();
@@ -54,12 +114,12 @@ export function Transport({ t, playing, rate, span, onPlay, onPause, onSeek, onR
       } else if (e.code === "ArrowLeft" || e.code === "ArrowRight") {
         e.preventDefault();
         const d = e.code === "ArrowRight" ? 5 : -5;
-        onSeek(clamp(value + d, lo, hi));
+        commitSeek(clamp(value + d, lo, hi));
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [toggle, onSeek, value, lo, hi]);
+  }, [toggle, commitSeek, value, lo, hi]);
 
   const disabled = span === null;
 
@@ -93,10 +153,11 @@ export function Transport({ t, playing, rate, span, onPlay, onPause, onSeek, onR
           value={value}
           disabled={disabled}
           aria-label="Posição na sessão"
-          onChange={(e) => setDraft(Number(e.target.value))}
-          onPointerUp={() => draft !== null && commit(draft)}
-          onKeyUp={() => draft !== null && commit(draft)}
-          onBlur={() => draft !== null && commit(draft)}
+          onPointerDown={handlePointerDown}
+          onPointerUp={handlePointerUp}
+          onChange={handleChange}
+          onKeyUp={(e) => commitSeek(Number((e.target as HTMLInputElement).value))}
+          onBlur={() => draft !== null && commitSeek(draft)}
         />
       </div>
 

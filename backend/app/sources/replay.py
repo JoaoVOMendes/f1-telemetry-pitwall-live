@@ -45,6 +45,7 @@ def build_timeline(fx: Fixture, hz: float = 5.0) -> list[RawEvent]:
     geraria ~90 eventos/s sem ganho (o E-01 mostrou que a 5,6 Hz já se interpola).
     """
     ev: list[RawEvent] = []
+    _dropped = 0
 
     # Indexa telemetria de DRS de `car_data` para associar à posição dos carros
     drs_times: dict[int, list[float]] = {}
@@ -73,28 +74,59 @@ def build_timeline(fx: Fixture, hz: float = 5.0) -> list[RawEvent]:
             return 0
         return vals[idx]
 
-    # --- posições, em lotes ---
-    buckets: dict[int, list[dict]] = defaultdict(list)
-    _dropped = 0
+    # --- posições em lotes com interpolação contínua (elimina travamentos e saltos) ---
+    driver_locs: dict[int, list[tuple[float, float, float]]] = defaultdict(list)
     for rec in fx.frame("location"):
         t = _t(fx, rec, "location")
-        if t is None:
+        if t is None or t < 0:
             continue
-        if t < 0:            # registro de sessão anterior — fora do replay
-            _dropped += 1
+        try:
+            dn = int(rec["driver_number"])
+            driver_locs[dn].append((t, float(rec["x"]), float(rec["y"])))
+        except (KeyError, ValueError, TypeError):
             continue
-        buckets[round(t * hz)].append(rec)
-    for k in sorted(buckets):
-        t_bucket = round(k / hz, 6)
-        # dois samples do mesmo piloto podem cair no mesmo lote — fica o último
-        latest: dict[int, dict] = {}
-        for r in buckets[k]:
-            latest[int(r["driver_number"])] = r
-        cars = [
-            {"n": n, "x": float(r["x"]), "y": float(r["y"]), "drs": _get_car_drs(n, t_bucket)}
-            for n, r in sorted(latest.items())
-        ]
-        ev.append(RawEvent(t=t_bucket, kind="positions", payload=cars))
+
+    driver_times: dict[int, list[float]] = {}
+    driver_xs: dict[int, list[float]] = {}
+    driver_ys: dict[int, list[float]] = {}
+    for n, pts in driver_locs.items():
+        pts.sort(key=lambda x: x[0])
+        driver_times[n] = [p[0] for p in pts]
+        driver_xs[n] = [p[1] for p in pts]
+        driver_ys[n] = [p[2] for p in pts]
+
+    if driver_locs:
+        all_t = [p[0] for pts in driver_locs.values() for p in pts]
+        k_min = round(min(all_t) * hz)
+        k_max = round(max(all_t) * hz)
+
+        for k in range(k_min, k_max + 1):
+            t_bucket = round(k / hz, 6)
+            cars = []
+            for n, times in driver_times.items():
+                if t_bucket < times[0] or t_bucket > times[-1]:
+                    continue
+                idx = bisect.bisect_right(times, t_bucket) - 1
+                if idx >= len(times) - 1:
+                    x, y = driver_xs[n][-1], driver_ys[n][-1]
+                elif idx < 0:
+                    x, y = driver_xs[n][0], driver_ys[n][0]
+                else:
+                    t0_seg, t1_seg = times[idx], times[idx + 1]
+                    alpha = (t_bucket - t0_seg) / (t1_seg - t0_seg) if t1_seg > t0_seg else 0.0
+                    x = driver_xs[n][idx] + alpha * (driver_xs[n][idx + 1] - driver_xs[n][idx])
+                    y = driver_ys[n][idx] + alpha * (driver_ys[n][idx + 1] - driver_ys[n][idx])
+
+                cars.append({
+                    "n": n,
+                    "x": float(x),
+                    "y": float(y),
+                    "drs": _get_car_drs(n, t_bucket),
+                })
+
+            if cars:
+                cars.sort(key=lambda c: c["n"])
+                ev.append(RawEvent(t=t_bucket, kind="positions", payload=cars))
 
     # --- eventos pontuais ---
     # /intervals repete a mesma informação a ~5,6 Hz por piloto. 1 Hz basta para

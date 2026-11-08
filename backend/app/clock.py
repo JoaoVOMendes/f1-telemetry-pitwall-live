@@ -24,6 +24,11 @@ class Clock(Protocol):
     @property
     def rate(self) -> float: ...
 
+    def play(self) -> None: ...
+    def pause(self) -> None: ...
+    def seek(self, t: float) -> None: ...
+    def set_rate(self, r: float) -> None: ...
+
 
 class LiveClock:
     """t = (relógio_de_parede − início_da_sessão) + offset.
@@ -56,6 +61,22 @@ class LiveClock:
     @property
     def rate(self) -> float:
         return 1.0
+
+    def play(self) -> None:
+        """Feed ao vivo já corre com o relógio de parede (no-op)."""
+        pass
+
+    def pause(self) -> None:
+        """Feed ao vivo não pode ser pausado pelo cliente (no-op)."""
+        pass
+
+    def seek(self, t: float) -> None:
+        """Feed ao vivo não suporta recuo temporal direto (no-op)."""
+        pass
+
+    def set_rate(self, r: float) -> None:
+        """Velocidade em tempo real é fixa em 1.0x (no-op)."""
+        pass
 
 
 class ReplayClock:

@@ -29,7 +29,8 @@ class Track:
     cum: np.ndarray                     # (N,) distância acumulada em metros
     length_m: float
     splits_m: list[float] = field(default_factory=list)
-    drs_zones: list[tuple[float, float]] = field(default_factory=list)
+    drs_zones: list[Any] = field(default_factory=list)
+    turns: list[dict[str, Any]] = field(default_factory=list)
     source: str = "openf1"
 
     def __post_init__(self) -> None:
@@ -110,7 +111,8 @@ class Track:
             "circuit": self.circuit,
             "length_m": self.length_m,
             "splits_m": self.splits_m,
-            "drs_zones": [list(z) for z in self.drs_zones],
+            "drs_zones": self.drs_zones,
+            "turns": self.turns,
             "source": self.source,
             "xy": [[round(float(a), 2), round(float(b), 2)] for a, b in self.xy],
         }
@@ -119,6 +121,8 @@ class Track:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text(json.dumps(self.to_dict(), ensure_ascii=False, indent=1), encoding="utf-8")
+
+    save = to_json
 
     @classmethod
     def from_dict(cls, doc: dict[str, Any]) -> "Track":
@@ -131,7 +135,8 @@ class Track:
             cum=cum,
             length_m=float(doc["length_m"]),
             splits_m=[float(s) for s in doc.get("splits_m", [])],
-            drs_zones=[tuple(z) for z in doc.get("drs_zones", [])],
+            drs_zones=doc.get("drs_zones", []),
+            turns=doc.get("turns", []),
             source=doc.get("source", ""),
         )
 

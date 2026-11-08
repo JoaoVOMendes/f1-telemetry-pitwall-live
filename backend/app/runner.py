@@ -97,10 +97,13 @@ class Runner:
         self.track = _load_track(fixture_path, self.fixture.session["circuit"])
         self.units_to_m = 0.1      # unidades OpenF1 → metros (validado no E-01)
 
-        first = self.events[0].t if self.events else 0.0
+        pos_events = [e for e in self.events if e.kind == "positions"]
+        self._pos_span = (pos_events[0].t, pos_events[-1].t) if pos_events else None
+        first_pos = pos_events[0].t if pos_events else None
+        first = first_pos if first_pos is not None else (self.events[0].t if self.events else 0.0)
         window_start, _ = self.fixture.span()
-        # começa onde há movimento de pista, não no primeiro evento da sessão
-        t_start = start if start is not None else max(first, window_start)
+        # começa onde há movimento de pista de fato
+        t_start = start if start is not None else (first_pos if first_pos is not None else max(first, window_start))
 
         self.clock = ReplayClock(start=t_start, rate=speed)
         self.cursor = 0
@@ -110,15 +113,15 @@ class Runner:
         self._last_weather: Weather | None = None
         self._rc_history: list[RaceControl] = []
         self._tel_time: dict[int, list[float]] = {}
+        self._tel_dist: dict[int, list[float]] = {}
         self._tel_fields: dict[int, dict[str, list[float]]] = {}
+        self._laps_by_driver: dict[int, list[dict[str, Any]]] = {}
+        self._loc_times: dict[int, list[float]] = {}
+        self._loc_xy: dict[int, list[tuple[float, float]]] = {}
+        self._loc_p_cache: dict[tuple[int, int], float] = {}
+        self._radio_history: list[Radio] = []
         self._build_telemetry_index()
-
-        # Pré-popula os rádios da sessão para alimentar o feed
-        for e in self.events:
-            if e.kind == "radio" and isinstance(e.payload, dict):
-                p = e.payload
-                if "recording_url" in p and "driver_number" in p:
-                    self.radio_mgr.get_or_create(int(p["driver_number"]), str(p["recording_url"]))
+        self._build_location_index()
 
         self.seek(t_start)          # reconstrói o estado até o ponto de partida
 
@@ -170,6 +173,7 @@ class Runner:
         last_pos: list[dict] | None = None
         self._last_weather = None
         self._rc_history = []
+        self._radio_history = []
         for e in self.events:
             if e.t > t:
                 break
@@ -183,6 +187,23 @@ class Runner:
                 self._rc_history.append(rc_item)
                 if len(self._rc_history) > 30:
                     self._rc_history.pop(0)
+            elif e.kind == "radio" and isinstance(e.payload, dict):
+                p = e.payload
+                if "recording_url" in p and "driver_number" in p:
+                    item = self.radio_mgr.get_or_create(int(p["driver_number"]), str(p["recording_url"]))
+                    self._radio_history.append(Radio(
+                        t=e.t,
+                        item=RadioItem(
+                            n=item["n"],
+                            url=item["url"],
+                            text=item.get("text"),
+                            translation=item.get("translation"),
+                            state=item.get("state", "ready"),
+                            t=e.t,
+                        ),
+                    ))
+                    if len(self._radio_history) > 30:
+                        self._radio_history.pop(0)
             self.cursor += 1
         if last_pos is not None:
             self._last_positions = [
@@ -190,7 +211,7 @@ class Runner:
                     n=c["n"],
                     x=c["x"],
                     y=c["y"],
-                    p=self._progress(c["x"], c["y"]),
+                    p=self._driver_progress_at(int(c["n"]), t, c["x"], c["y"]),
                     drs=int(c.get("drs", 0)),
                 )
                 for c in last_pos
@@ -205,12 +226,9 @@ class Runner:
     # -- mensagens --------------------------------------------------
     @property
     def span(self) -> tuple[float, float] | None:
-        """Faixa navegável: a janela gravada, não o extremo da timeline.
-
-        `laps` e `intervals` cobrem a corrida inteira, então o último evento fica
-        horas à frente do último dado de posição. Usar o extremo da timeline daria
-        um scrubber em que 95% do curso é vazio — a janela é o que existe de fato.
-        """
+        """Faixa navegável: a janela com dados de corrida na pista."""
+        if hasattr(self, "_pos_span") and self._pos_span is not None:
+            return self._pos_span
         lo, hi = self.fixture.span()
         if hi > lo:
             return (lo, hi)
@@ -236,7 +254,9 @@ class Runner:
                     circuit=self.track.circuit,
                     length_m=self.track.length_m,
                     splits_m=list(self.track.splits_m),
-                    drs_zones=[list(z) for z in self.track.drs_zones],
+                    drs_zones=self.track.drs_zones,
+                    turns=self.track.turns,
+                    xy=[[round(float(a), 2), round(float(b), 2)] for a, b in self.track.xy] if self.track.xy is not None else [],
                 )
                 if self.track
                 else None
@@ -250,7 +270,7 @@ class Runner:
 
     # -- telemetria -------------------------------------------------
     def _build_telemetry_index(self) -> None:
-        """Indexa `car_data` por piloto, uma vez. Serve o canal sob demanda."""
+        """Indexa `car_data` e `laps` por piloto, uma vez. Serve o canal sob demanda."""
         per: dict[int, list[tuple[float, dict]]] = {}
         for rec in self.fixture.frame("car_data"):
             ts = rec.get("date")
@@ -267,40 +287,114 @@ class Runner:
 
         for n, items in per.items():
             items.sort(key=lambda x: x[0])
-            self._tel_time[n] = [t for t, _ in items]
+            times = [t for t, _ in items]
+            speeds = [float(r.get("speed") or 0.0) for _, r in items]
+            dists = [0.0]
+            for i in range(1, len(times)):
+                dt = times[i] - times[i - 1]
+                v_avg = (speeds[i] + speeds[i - 1]) / 2.0 / 3.6
+                dists.append(dists[-1] + v_avg * max(0.0, dt))
+
+            self._tel_time[n] = times
+            self._tel_dist[n] = dists
             self._tel_fields[n] = {
                 field: [float(r.get(field) or 0.0) for _, r in items]
                 for field in ("speed", "throttle", "brake", "n_gear")
             }
 
-    def telemetry_window(self, drivers: list[int], frm: float, to: float,
-                         max_points: int = 400) -> Telemetry:
-        """Recorta a telemetria de cada piloto e devolve no contrato.
+        # Indexa voltas por piloto para alinhamento métrico corner-by-corner (Spatial Alignment)
+        laps_raw: dict[int, list[dict[str, Any]]] = {}
+        for rec in self.fixture.frame("laps"):
+            try:
+                n = int(rec["driver_number"])
+                lap_num = int(rec.get("lap_number") or 0)
+            except (KeyError, TypeError, ValueError):
+                continue
+            ds = rec.get("date_start")
+            if not ds:
+                continue
+            t_start = self.fixture.session_time(ds)
+            dur = float(rec.get("lap_duration") or 0.0)
+            t_end = t_start + dur if dur > 0 else t_start + 120.0
+            laps_raw.setdefault(n, []).append({
+                "lap_number": lap_num,
+                "t_start": t_start,
+                "t_end": t_end,
+                "duration": dur,
+            })
+        for n in laps_raw:
+            laps_raw[n].sort(key=lambda x: x["t_start"])
+        self._laps_by_driver = laps_raw
 
-        Decimação uniforme: uma volta tem ~500 amostras; 400 pontos por série
-        é folgado para o gráfico e mantém o payload em poucos KB.
+    def telemetry_window(self, drivers: list[int], frm: float, to: float,
+                         lap: int | None = None, max_points: int = 450) -> Telemetry:
+        """Recorta a telemetria de cada piloto e devolve no contrato com alinhamento espacial.
+
+        Se `lap` for fornecido (ou inferido a partir do piloto de referência no tempo `to`),
+        alinhamos as séries pela volta indicada:
+        - Para cada piloto, recortamos do `t_start` ao `t_end` daquela volta.
+        - `d` é medido a partir de 0.0m no início da volta (linha de largada/chegada).
+        - Com isso, Curva 1, Curva 2, etc. coincidem exatamente na mesma coordenada em metros.
         """
+        ref_n = drivers[0] if drivers else None
+        target_lap = lap
+
+        if target_lap is None and ref_n is not None and ref_n in self._laps_by_driver:
+            ref_laps = self._laps_by_driver[ref_n]
+            for lp in reversed(ref_laps):
+                if lp["t_start"] <= to:
+                    target_lap = lp["lap_number"]
+                    break
+
         series: list[TelemetrySeries] = []
         for n in drivers:
             times = self._tel_time.get(n)
             if not times:
                 continue
-            lo = bisect_left(times, frm)
-            hi = bisect_right(times, to)
+
+            lap_item: dict[str, Any] | None = None
+            if target_lap is not None and n in self._laps_by_driver:
+                for lp in self._laps_by_driver[n]:
+                    if lp["lap_number"] == target_lap:
+                        lap_item = lp
+                        break
+
+            if lap_item is not None:
+                t_lo = lap_item["t_start"]
+                # Se for volta em andamento, corta no cursor atual `to`, senão mostra a volta inteira
+                is_active = (lap_item["duration"] == 0 or to < lap_item["t_end"])
+                t_hi = min(lap_item["t_end"], to) if is_active else lap_item["t_end"]
+                if t_hi <= t_lo:
+                    t_hi = lap_item["t_end"]
+            else:
+                t_lo = frm
+                t_hi = to
+
+            lo = bisect_left(times, t_lo)
+            hi = bisect_right(times, t_hi)
             if hi - lo < 2:
-                continue
+                lo = bisect_left(times, frm)
+                hi = bisect_right(times, to)
+                if hi - lo < 2:
+                    continue
+
             step = max(1, (hi - lo) // max_points)
             idx = range(lo, hi, step)
             flds = self._tel_fields[n]
+            dists = self._tel_dist.get(n, [])
+            d_zero = dists[lo] if (dists and lo < len(dists)) else 0.0
+
             series.append(TelemetrySeries(
                 n=n,
                 t=[round(times[i], 3) for i in idx],
+                d=[round(dists[i] - d_zero, 1) for i in idx] if dists else [],
                 speed=[flds["speed"][i] for i in idx],
                 throttle=[flds["throttle"][i] for i in idx],
                 brake=[flds["brake"][i] for i in idx],
                 gear=[flds["n_gear"][i] for i in idx],
             ))
-        return Telemetry(frm=frm, to=to, series=series)
+
+        return Telemetry(frm=frm, to=to, lap=target_lap, series=series)
 
     def snapshot_messages(self) -> list[Any]:
         """Estado atual, para um cliente que acabou de conectar não esperar o próximo tick."""
@@ -317,19 +411,80 @@ class Runner:
         for rc in self._rc_history:
             out.append(rc)
 
-        # Envia histórico recente de rádios para que a aba não comece vazia
-        for r_item in getattr(self.radio_mgr, "history", []):
-            out.append(Radio(
-                t=now,
-                item=RadioItem(
-                    n=r_item["n"],
-                    url=r_item["url"],
-                    text=r_item.get("text"),
-                    translation=r_item.get("translation"),
-                    state=r_item.get("state", "ready"),
-                ),
-            ))
+        # Envia histórico de rádios que realmente já aconteceram até este ponto da corrida
+        for r_msg in self._radio_history:
+            out.append(r_msg)
         return out
+
+    def _build_location_index(self) -> None:
+        """Indexa amostras brutas de `location` por piloto para interpolação de arco `p`."""
+        per: dict[int, list[tuple[float, float, float]]] = {}
+        for rec in self.fixture.frame("location"):
+            ts = rec.get("date")
+            if not ts:
+                continue
+            try:
+                n = int(rec["driver_number"])
+                x = float(rec["x"])
+                y = float(rec["y"])
+            except (KeyError, TypeError, ValueError):
+                continue
+            if x == 0.0 and y == 0.0:
+                continue
+            t = self.fixture.session_time(ts)
+            if t < 0:
+                continue
+            per.setdefault(n, []).append((t, x, y))
+
+        for n, items in per.items():
+            items.sort(key=lambda item: item[0])
+            dedup_t: list[float] = []
+            dedup_xy: list[tuple[float, float]] = []
+            for t, x, y in items:
+                if dedup_t and abs(t - dedup_t[-1]) < 1e-6:
+                    dedup_xy[-1] = (x, y)
+                else:
+                    dedup_t.append(t)
+                    dedup_xy.append((x, y))
+            self._loc_times[n] = dedup_t
+            self._loc_xy[n] = dedup_xy
+
+    def _get_raw_loc_p(self, n: int, idx: int) -> float:
+        key = (n, idx)
+        if key not in self._loc_p_cache:
+            x, y = self._loc_xy[n][idx]
+            self._loc_p_cache[key] = self._progress(x, y)
+        return self._loc_p_cache[key]
+
+    def _driver_progress_at(self, n: int, t: float, fallback_x: float, fallback_y: float) -> float:
+        """Interpola o progresso de arco `p` diretamente entre os pontos reais de GPS no asfalto,
+        evitando que a reta euclidiana (x, y) corte por dentro de curvas fechadas (hairpins)."""
+        if self.track is None:
+            return 0.0
+        times = self._loc_times.get(n)
+        if not times:
+            return self._progress(fallback_x, fallback_y)
+        idx = bisect_right(times, t) - 1
+        if idx < 0:
+            return self._get_raw_loc_p(n, 0)
+        if idx >= len(times) - 1:
+            return self._get_raw_loc_p(n, len(times) - 1)
+        t0 = times[idx]
+        t1 = times[idx + 1]
+        dt = t1 - t0
+        if dt <= 1e-6 or dt > 10.0:
+            return self._progress(fallback_x, fallback_y)
+        p0 = self._get_raw_loc_p(n, idx)
+        p1 = self._get_raw_loc_p(n, idx + 1)
+        dp = p1 - p0
+        if dp < -0.5:
+            dp += 1.0
+        elif dp > 0.5:
+            dp -= 1.0
+        if abs(dp) > 0.25:
+            return self._progress(fallback_x, fallback_y)
+        alpha = max(0.0, min(1.0, (t - t0) / dt))
+        return (p0 + alpha * dp) % 1.0
 
     def _progress(self, x: float, y: float) -> float:
         if self.track is None:
@@ -339,6 +494,14 @@ class Runner:
     def step(self) -> list[Any]:
         """Emite o que estiver no passado do relógio. Retorna mensagens do contrato."""
         out: list[Any] = []
+
+        # Se alcançou o final do replay gravado (span), pausa e faz loop para o início
+        sp = self.span
+        now = self.clock.now()
+        if sp and now >= sp[1]:
+            self.seek(sp[0])
+            now = sp[0]
+
         cursor, batch = self.source.emit_until(self.clock, self.cursor)
         self.cursor = cursor
 
@@ -351,7 +514,7 @@ class Runner:
                         n=c["n"],
                         x=c["x"],
                         y=c["y"],
-                        p=self._progress(c["x"], c["y"]),
+                        p=self._driver_progress_at(int(c["n"]), e.t, c["x"], c["y"]),
                         drs=int(c.get("drs", 0)),
                     )
                     for c in e.payload
@@ -364,7 +527,7 @@ class Runner:
                     num = int(p["driver_number"])
                     url = str(p["recording_url"])
                     item = self.radio_mgr.get_or_create(num, url)
-                    out.append(Radio(
+                    radio_msg = Radio(
                         t=e.t,
                         item=RadioItem(
                             n=item["n"],
@@ -372,8 +535,13 @@ class Runner:
                             text=item.get("text"),
                             translation=item.get("translation"),
                             state=item.get("state", "transcribing"),
+                            t=e.t,
                         ),
-                    ))
+                    )
+                    self._radio_history.append(radio_msg)
+                    if len(self._radio_history) > 30:
+                        self._radio_history.pop(0)
+                    out.append(radio_msg)
             elif e.kind == "weather":
                 if isinstance(e.payload, dict):
                     w = self._parse_weather(e.payload)
@@ -435,3 +603,36 @@ class Runner:
             "drivers": len(self.roster),
             "circuit": self.fixture.session["circuit"],
         }
+
+    def positions_timeline(self) -> list[dict[str, Any]]:
+        """Extrai toda a timeline compacta de posições para pré-carregamento no frontend."""
+        if hasattr(self, "_cached_positions_timeline"):
+            return self._cached_positions_timeline
+
+        # Cache de projeção métrica para evitar recalcular numpy 430.000 vezes
+        proj_cache: dict[tuple[int, int], float] = {}
+
+        def _get_p(x: float, y: float) -> float:
+            key = (int(x), int(y))
+            if key not in proj_cache:
+                proj_cache[key] = round(float(self._progress(x, y)), 5)
+            return proj_cache[key]
+
+        timeline: list[dict[str, Any]] = []
+        for e in self.events:
+            if e.kind == "positions":
+                cars: list[dict[str, Any]] = []
+                for c in e.payload:
+                    cars.append({
+                        "n": int(c["n"]),
+                        "p": _get_p(c["x"], c["y"]),
+                        "drs": int(c.get("drs", 0)),
+                        "pit": int(c.get("pit", 0)),
+                    })
+                timeline.append({
+                    "t": round(float(e.t), 2),
+                    "cars": cars,
+                })
+
+        self._cached_positions_timeline = timeline
+        return timeline

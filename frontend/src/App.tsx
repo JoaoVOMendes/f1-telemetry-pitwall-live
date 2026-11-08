@@ -14,6 +14,7 @@ const WINDOW_S = 90;
 export default function App() {
   const s = useSession();
   const [modalOpen, setModalOpen] = useState(false);
+  const [selectedLap, setSelectedLap] = useState<number | null>(null);
 
   // Pilotos selecionados para a telemetria comparativa (Head-to-Head)
   const [selectedDrivers, setSelectedDrivers] = useState<[number | null, number | null]>([null, null]);
@@ -60,21 +61,27 @@ export default function App() {
     });
   };
 
-  // Pede a telemetria dos pilotos selecionados sempre que o tempo ou os pilotos mudarem
+  // Pede a telemetria dos pilotos selecionados sempre que o tempo, volta ou pilotos mudarem
   useEffect(() => {
     if (s.status !== "conectado" || !effectiveDrivers) return;
     const [d1, d2] = effectiveDrivers;
 
     const ask = () => {
       const to = s.t;
-      s.send({ kind: "sub_telemetry", drivers: [d1, d2], frm: Math.max(0, to - WINDOW_S), to });
+      s.send({
+        kind: "sub_telemetry",
+        drivers: [d1, d2],
+        frm: Math.max(0, to - WINDOW_S),
+        to,
+        lap: selectedLap ?? undefined,
+      });
     };
 
     ask();
-    const id = window.setInterval(ask, 3000);
+    const id = window.setInterval(ask, 2500);
     return () => window.clearInterval(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [s.status, effectiveDrivers?.[0], effectiveDrivers?.[1], Math.floor(s.t / WINDOW_S)]);
+  }, [s.status, effectiveDrivers?.[0], effectiveDrivers?.[1], selectedLap, Math.floor(s.t / WINDOW_S)]);
 
   return (
     <div className="grid-app">
@@ -106,7 +113,16 @@ export default function App() {
         selectedDrivers={[effectiveDrivers?.[0] ?? null, effectiveDrivers?.[1] ?? null]}
         onSelectDriver={handleTowerDriverClick}
       />
-      <TrackMap track={s.track} cars={s.cars} roster={s.roster} />
+      <TrackMap
+        track={s.track}
+        cars={s.cars}
+        carsT={s.carsT}
+        roster={s.roster}
+        t={s.t}
+        playing={s.playing}
+        rate={s.rate}
+        raceControl={s.raceControl}
+      />
       <RadioFeed
         radios={s.radios}
         strategy={s.strategy}
@@ -115,6 +131,7 @@ export default function App() {
         selectedDriverNumber={effectiveDrivers?.[0] ?? null}
         onSelectDriver={(n) => handleSelectDriverA(n)}
         trackCondition={s.raceControl[0]?.flag ?? "green"}
+        playing={s.playing}
       />
       <TelemetryCompare
         telemetry={s.telemetry}
@@ -125,6 +142,10 @@ export default function App() {
         onSelectDriverA={handleSelectDriverA}
         onSelectDriverB={handleSelectDriverB}
         onSwapDrivers={handleSwapDrivers}
+        track={s.track}
+        selectedLap={selectedLap}
+        onSelectLap={setSelectedLap}
+        currentSessionLap={s.rows[0]?.lap ?? 14}
       />
 
       <SessionSelectorModal

@@ -59,8 +59,10 @@ def test_telemetry_window_returns_series(fx):
     msg = r.telemetry_window([1, 16], 0.0, 30.0)
     assert [s.n for s in msg.series] == [1, 16]
     for s in msg.series:
-        assert len(s.t) == len(s.speed) == len(s.throttle) == len(s.brake) == len(s.gear)
+        assert len(s.t) == len(s.d) == len(s.speed) == len(s.throttle) == len(s.brake) == len(s.gear)
         assert s.t == sorted(s.t)
+        assert s.d == sorted(s.d)
+        assert all(d >= 0.0 for d in s.d)
 
 
 def test_telemetry_window_respects_range(fx):

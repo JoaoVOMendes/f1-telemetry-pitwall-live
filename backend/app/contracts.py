@@ -8,7 +8,7 @@ Referência: ARQUITETURA_TECNICA.md §1.
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, Union
+from typing import Annotated, Any, Literal, Union
 
 from pydantic import BaseModel, Field
 
@@ -38,7 +38,9 @@ class TrackMeta(BaseModel):
     circuit: str
     length_m: float
     splits_m: list[float] = Field(default_factory=list, description="S1 e S2 em metros")
-    drs_zones: list[list[float]] = Field(default_factory=list)
+    drs_zones: list[Any] = Field(default_factory=list)
+    turns: list[dict[str, Any]] = Field(default_factory=list)
+    xy: list[list[float]] = Field(default_factory=list, description="Centroline [x, y] pré-carregado")
 
 
 class Fidelity(BaseModel):
@@ -97,6 +99,7 @@ class RadioItem(BaseModel):
     text: str | None = None
     translation: str | None = None
     state: Literal["transcribing", "translating", "ready", "rejected"] = "transcribing"
+    t: float | None = None
 
 
 class StrategyItem(BaseModel):
@@ -209,6 +212,7 @@ class TelemetrySeries(BaseModel):
 
     n: int
     t: list[float] = Field(description="tempo de sessão, em segundos")
+    d: list[float] = Field(default_factory=list, description="distância acumulada ou espacial em metros")
     speed: list[float] = Field(default_factory=list)
     throttle: list[float] = Field(default_factory=list)
     brake: list[float] = Field(default_factory=list)
@@ -219,6 +223,7 @@ class Telemetry(BaseModel):
     kind: Literal["telemetry"] = "telemetry"
     frm: float
     to: float
+    lap: int | None = None
     series: list[TelemetrySeries] = Field(default_factory=list)
 
 
@@ -257,6 +262,7 @@ class SubTelemetry(BaseModel):
     drivers: list[int]
     frm: float
     to: float
+    lap: int | None = None
 
 
 ClientMsg = Annotated[

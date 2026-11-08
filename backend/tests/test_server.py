@@ -248,3 +248,30 @@ def test_telemetry_unknown_driver_returns_empty(client):
                 assert msg["series"] == []
                 return
         pytest.fail("sem resposta de telemetria")
+
+
+def test_switch_signalr_endpoint(client, monkeypatch):
+    from unittest.mock import MagicMock
+    import app.main
+
+    # Evita abrir socket de rede real durante o teste do endpoint
+    mock_client = MagicMock()
+    monkeypatch.setattr("app.sources.fastf1_signalr.FastF1SignalRClient", lambda **kwargs: mock_client)
+
+    res = client.post("/sessions/switch_signalr?circuit=Interlagos")
+    assert res.status_code == 200
+    data = res.json()
+    assert data["ok"] is True
+    assert data["circuit"] == "Interlagos"
+    assert data["live"] is True
+    assert data["source"] == "signalr"
+
+
+def test_positions_timeline_endpoint(client):
+    res = client.get("/positions_timeline")
+    assert res.status_code == 200
+    timeline = res.json()
+    assert isinstance(timeline, list)
+    assert len(timeline) > 0
+    # Verifica que o primeiro frame possui carros carregados
+    assert len(timeline[0]["cars"]) >= 1

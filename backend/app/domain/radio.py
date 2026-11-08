@@ -14,15 +14,18 @@ import hashlib
 import json
 import logging
 import sqlite3
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
 
+from .denoiser import F1AudioDenoiser
+
 logger = logging.getLogger(__name__)
 
-# Vocabulário inicial conciso para evitar que o Whisper alucine repetições do prompt
-F1_PROMPT = "Formula 1 team radio."
+# Vocabulário inicial com termos técnicos para guiar o decodificador do Whisper
+F1_PROMPT = "Formula 1 team radio communication between driver and race engineer. Box this lap, pit confirm, push, gap, delta, tyres, yellow flag, safety car."
 
 
 @dataclass
@@ -40,24 +43,31 @@ class RadioTranscriber:
 
     def __init__(
         self,
-        model_size: str = "distil-small.en",
+        model_size: str = "small",
         device: str = "cpu",
         compute_type: str = "int8",
+        denoiser: F1AudioDenoiser | None = None,
+        enable_denoiser: bool = True,
     ) -> None:
         self.model_size = model_size
         self.device = device
         self.compute_type = compute_type
         self._model: Any = None
+        self._lock = threading.Lock()
+        self.denoiser = denoiser if denoiser is not None else (F1AudioDenoiser() if enable_denoiser else None)
+        self.enable_denoiser = enable_denoiser
 
     def _ensure_model(self) -> Any:
         if self._model is None:
-            try:
-                from faster_whisper import WhisperModel
-                logger.info("Carregando modelo Whisper: %s (%s, %s)", self.model_size, self.device, self.compute_type)
-                self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
-            except Exception as e:
-                logger.error("Erro ao instanciar WhisperModel: %s", e)
-                raise
+            with self._lock:
+                if self._model is None:
+                    try:
+                        from faster_whisper import WhisperModel
+                        logger.info("Carregando modelo Whisper: %s (%s, %s)", self.model_size, self.device, self.compute_type)
+                        self._model = WhisperModel(self.model_size, device=self.device, compute_type=self.compute_type)
+                    except Exception as e:
+                        logger.error("Erro ao instanciar WhisperModel: %s", e)
+                        raise
         return self._model
 
     def transcribe(
@@ -67,11 +77,22 @@ class RadioTranscriber:
         min_duration: float = 0.8,
         min_avg_logprob: float = -1.0,
         max_no_speech_prob: float = 0.6,
+        apply_denoise: bool = True,
     ) -> RadioTranscriptResult:
-        """Transcreve o áudio aplicando portões rígidos de qualidade."""
+        """Transcreve o áudio aplicando portões rígidos de qualidade e supressão acústica de ruído."""
+        target_audio = audio_path_or_bytes
+        if apply_denoise and self.denoiser:
+            try:
+                import io
+                _, clean_wav = self.denoiser.enhance(audio_path_or_bytes)
+                if clean_wav:
+                    target_audio = io.BytesIO(clean_wav)
+            except Exception as e:
+                logger.warning("Falha ao filtrar áudio no denoiser: %s. Utilizando áudio original.", e)
+
         model = self._ensure_model()
         segments, info = model.transcribe(
-            audio_path_or_bytes,
+            target_audio,
             beam_size=1,
             vad_filter=True,
             vad_parameters=dict(min_silence_duration_ms=400),
@@ -132,6 +153,9 @@ class RadioTranslator:
         (r"\bflat\s+out\b", "acelerador pleno"),
         (r"\bcopy\s+that\b", "entendido"),
         (r"\bcopy\b", "entendido"),
+        (r"\bcópia\b", "entendido"),
+        (r"\bcopia\b", "entendido"),
+        (r"\bcheck\b", "conferido"),
         (r"\bi\s+have\s+contact\b", "tive contato"),
         (r"\bi've\s+had\s+contact\b", "tive contato"),
         (r"\bthat\s+magic\s+doesn't\s+work\b", "o brake magic não funcionou"),
@@ -163,36 +187,22 @@ class RadioTranslator:
             except Exception as e:
                 logger.warning("Falha na tradução LLM, fallback para tradutor: %s", e)
 
-        # 1. Tradução online direta via múltiplos provedores leves
+        # 1. Tradução online direta via Google Translate API
         try:
-            import urllib.request, json, urllib.parse, re
-            # Provedor 1: clients5 (Google Translate dict-chrome-ex)
-            url1 = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=en&tl=pt&q=" + urllib.parse.quote(english_text)
-            req1 = urllib.request.Request(url1, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            try:
-                with urllib.request.urlopen(req1, timeout=3.5) as r:
-                    res = json.loads(r.read().decode("utf-8"))
-                    if isinstance(res, list) and len(res) > 0 and isinstance(res[0], str):
-                        translated = res[0]
-                        for pat, rep in self.PATTERNS:
-                            translated = re.sub(pat, rep, translated, flags=re.IGNORECASE)
-                        return translated
-            except Exception as e1:
-                logger.debug("Tentando provedor 2 de tradução: %s", e1)
-
-            # Provedor 2: Google Translate API pública (gtx)
-            url2 = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q=" + urllib.parse.quote(english_text)
-            req2 = urllib.request.Request(url2, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
-            with urllib.request.urlopen(req2, timeout=3.5) as r:
-                res = json.loads(r.read().decode("utf-8"))
-                if isinstance(res, list) and len(res) > 0 and isinstance(res[0], list):
-                    translated = "".join(part[0] for part in res[0] if isinstance(part, list) and len(part) > 0 and part[0])
-                    if translated:
-                        for pat, rep in self.PATTERNS:
-                            translated = re.sub(pat, rep, translated, flags=re.IGNORECASE)
-                        return translated
+            import httpx, re
+            url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q={httpx.URL('', params={'q': english_text}).params['q']}"
+            with httpx.Client(timeout=4.0) as client:
+                r = client.get(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
+                if r.status_code == 200:
+                    res = r.json()
+                    if isinstance(res, list) and len(res) > 0 and isinstance(res[0], list):
+                        translated = "".join(part[0] for part in res[0] if isinstance(part, list) and len(part) > 0 and part[0])
+                        if translated:
+                            for pat, rep in self.PATTERNS:
+                                translated = re.sub(pat, rep, translated, flags=re.IGNORECASE)
+                            return translated.strip()
         except Exception as e:
-            logger.debug("Fallback de tradução online não disponível: %s", e)
+            logger.debug("Falha na tradução gtx: %s", e)
 
         # 2. Fallback baseado em regras e jargões caso esteja offline
         import re

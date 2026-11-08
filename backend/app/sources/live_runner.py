@@ -194,7 +194,8 @@ class OpenF1LiveRunner:
                     circuit=self.track.circuit,
                     length_m=self.track.length_m,
                     splits_m=list(self.track.splits_m),
-                    drs_zones=[list(z) for z in self.track.drs_zones],
+                    drs_zones=self.track.drs_zones,
+                    turns=self.track.turns,
                 )
                 if self.track
                 else None
@@ -238,8 +239,8 @@ class OpenF1LiveRunner:
             )
         return out
 
-    def telemetry_window(self, drivers: list[int], frm: float, to: float) -> Telemetry:
-        return Telemetry(frm=frm, to=to, series=[])
+    def telemetry_window(self, drivers: list[int], frm: float, to: float, lap: int | None = None) -> Telemetry:
+        return Telemetry(frm=frm, to=to, lap=lap, series=[])
 
     def step(self) -> list[Any]:
         """Consulta a API OpenF1 e transforma eventos em mensagens do contrato."""

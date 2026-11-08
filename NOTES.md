@@ -1,45 +1,34 @@
 # Projeto: F1 Telemetry PitWall Live
 
-Central de Telemetria, Live Timing e Estratégia de Corrida em Tempo Real para Fórmula 1, combinando **OpenF1 API** (Tier A), **Jolpica + GeoJSON** (Tier B), **SignalR/FastF1** (opcionais) e um **Engenheiro de Corrida IA** (Gemini + TTS PT-BR).
-
-> **Versão 1.1 · 2026-11-03.** Este documento é a **visão geral e a arquitetura de alto nível**.
-> Detalhes vivem em um único lugar cada: plano e decisões em [`PLANO_E_DECISOES.md`](PLANO_E_DECISOES.md),
-> contratos e código em [`ARQUITETURA_TECNICA.md`](ARQUITETURA_TECNICA.md), fontes e fidelidade em
-> [`VIABILIDADE_E_FIDELIDADE.md`](VIABILIDADE_E_FIDELIDADE.md).
+Central de Telemetria, Live Timing e Estratégia de Corrida em Tempo Real para Fórmula 1, combinando **OpenF1 API**, **SignalR Live Stream Oficial**, **FastF1** (análise técnica e replay histórico) e um **Engenheiro de Corrida IA** (Gemini + TTS PT-BR).
 
 ---
 
 ## 1. Visão Geral da Arquitetura
 
-O sistema funciona tanto **Ao Vivo** (Treinos, Classificação, Sprint e Corrida) quanto em **Modo Replay / Simulador Histórico** (qualquer sessão, de 1950 até hoje). Live e replay compartilham o mesmo contrato de dados — muda apenas a implementação do relógio.
+O sistema funciona tanto **Ao Vivo** (durante Treinos Livres, Classificação, Sprint e Corrida) quanto em **Modo Replay / Simulador Histórico** (permitindo testar e assistir qualquer corrida passada como se estivesse acontecendo em tempo real).
 
 ```text
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                     F1 PITWALL LIVE — FRONTEND (React + Tailwind)            │
 │  ┌─────────────────────────┬──────────────────────────┬───────────────────┐  │
 │  │ 🗺️ MAPA 2D DO CIRCUITO  │ 📊 LEADERBOARD AO VIVO   │ 🎧 ENGENHEIRO IA  │  │
-│  │ - Interpolação por arco │ - Gaps / Intervalos      │ - Alertas de Box  │  │
-│  │ - Setores (Tier A)      │ - Composto & Idade Pneu  │ - Rádios Traduzid.│  │
-│  │ - Zonas de DRS & Pit    │ - Pit Stops & Punições   │ - Voz (opcional)  │  │
+│  │ - Posição GPS (X, Y, Z) │ - Gaps / Intervalos      │ - Alertas de Box  │  │
+│  │ - Setores (Roxo/Verde)  │ - Composto & Idade Pneu  │ - Rádios Traduzid.│  │
+│  │ - Zonas de DRS & Pit    │ - Pit Stops & Punições   │ - Voz Neural PTBR │  │
 │  ├─────────────────────────┴──────────────────────────┴───────────────────┤  │
 │  │ 📈 TELEMETRIA COMPARATIVA (Speed, RPM, Gear, Throttle, Brake, DRS)     │  │
-│  │    uPlot em canvas · janela sob demanda · 60 fps via requestAnimationFrame│
 │  └────────────────────────────────────────────────────────────────────────┘  │
 └──────────────────────────────────────┬───────────────────────────────────────┘
-                                       │ WebSocket
-                                       │ 10 Hz posição · telemetria sob demanda
+                                       │ WebSockets (60fps / Low Latency)
                                        ▼
 ┌──────────────────────────────────────────────────────────────────────────────┐
 │                     BACKEND & ENGINE DE INGESTÃO (FastAPI)                   │
 │  ┌─────────────────────────┬──────────────────────────┬───────────────────┐  │
 │  │ 📡 CONECTOR AO VIVO     │ ⏪ MOTOR DE REPLAY       │ 🧠 AGENTE ESTRAT. │  │
-│  │ - OpenF1 REST Polling   │ - Clock: play/pause/seek │ - Cálculo Undercut│  │
-│  │ - Poller agregado       │ - Tier A: OpenF1         │ - Whisper + Gemini│  │
-│  │ - Orçamento de req/s    │ - Tier B: Jolpica        │ - Fila assíncrona │  │
+│  │ - OpenF1 REST Polling   │ - FastF1 Cache Local     │ - Cálculo Undercut│  │
+│  │ - F1 SignalR WebSocket  │ - Simulador de Clock     │ - Whisper + Gemini│  │
 │  └─────────────────────────┴──────────────────────────┴───────────────────┘  │
-│  ┌────────────────────────────────────────────────────────────────────────┐  │
-│  │ 🕐 SESSION CLOCK + ÍNDICE TEMPORAL — a peça que unifica live e replay  │  │
-│  └────────────────────────────────────────────────────────────────────────┘  │
 └──────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -47,101 +36,79 @@ O sistema funciona tanto **Ao Vivo** (Treinos, Classificação, Sprint e Corrida
 
 ## 2. Fontes de Dados e Estratégia Híbrida
 
-O projeto funciona **24/7** (mesmo fora de fim de semana de GP) e cobre **todo o histórico** da F1, combinando duas fontes gratuitas em dois níveis de fidelidade declarados.
+Para garantir que o projeto funcione **24/7** (mesmo fora de finais de semana de GP) e tenha latência mínima durante as corridas:
 
-### Tier A — OpenF1 (`https://api.openf1.org/v1/`) · 2023 → hoje
+1. **OpenF1 API (`https://api.openf1.org/v1/`) — Camada Principal Gratuita:**
+   - `/car_data`: Velocidade, RPM, marcha, acelerador (`0-100%`), freio e status do DRS a ~3.7 Hz.
+   - `/location`: Coordenadas `X, Y, Z` dos 20 carros na pista para renderização do mapa 2D ao vivo.
+   - `/intervals` & `/position`: Gaps para o líder e para o carro da frente em tempo real.
+   - `/stints` & `/pit`: Composto de pneu atual (`SOFT`, `MEDIUM`, `HARD`, `INTER`, `WET`), voltas de uso e tempo de parada.
+   - `/team_radio`: Áudios `.mp3` oficiais dos pilotos e engenheiros assim que são transmitidos.
+   - `/race_control` & `/weather`: Bandeiras amarelas, Safety Car, VSC, temperatura da pista e chuva.
 
-Validado em 2026-11-03: 619 sessões, telemetria a **5,6 Hz**.
+2. **F1 Official SignalR Stream (`livetiming.formula1.com/signalr`) — Baixíssima Latência:**
+   - Conexão via WebSocket para receber os pacotes brutos de cronometragem oficial com o mesmo delay da F1TV.
 
-- `/car_data`: velocidade, RPM, marcha, acelerador, freio e DRS
-- `/location`: coordenadas `X, Y, Z` dos carros para o mapa 2D
-- `/intervals` e `/position`: gaps para o líder e para o carro da frente
-- `/stints` e `/pit`: composto, idade do pneu e tempo de parada
-- `/team_radio`: áudios `.mp3` oficiais dos rádios de equipe (CDN pública)
-- `/race_control` e `/weather`: bandeiras, Safety Car, VSC, temperatura e chuva
-- `/laps`: tempos de volta e setores **após** o fechamento da volta
-
-> Duas restrições da API descobertas na prática: **`?limit=` não existe** (retorna 404) e
-> **`session_key=latest` é inválido** (retorna 422). Paginação é feita por `date>=` / `date<=`.
-
-### Tier B — Jolpica + GeoJSON · 1950 → 2022
-
-- **Jolpica** (`api.jolpi.ca/ergast`): resultados, tempos de volta e pit stops de toda a história
-- **`bacinger/f1-circuits`**: geometria real de 40 circuitos em GeoJSON (MIT)
-
-O mapa é reconstruído convertendo fração de volta em distância de arco sobre essa geometria, modulada por um **perfil de velocidade de referência** extraído de uma sessão OpenF1 no mesmo circuito.
-
-### Opcionais
-
-- **SignalR oficial** (`livetiming.formula1.com`): baixíssima latência, mas exige assinatura F1TV, não é documentado e pode quebrar sem aviso. **Fora do caminho crítico.**
-- **FastF1**: desde a v3.9.0 exige assinatura F1TV. Só faz sentido para replay pré-2023.
+3. **FastF1 + Jolpica/Ergast — Replay, Telemetria Fina e Histórico:**
+   - Permite selecionar qualquer GP (ex: *GP de São Paulo 2024* ou *Abu Dhabi 2021*) e dar **Play** para que o backend emita os pacotes no WebSocket exatamente como num GP ao vivo.
+   - Essencial para desenvolvimento, testes de UI e análise pós-corrida.
 
 ---
 
 ## 3. Funcionalidades Diferenciais
 
 ### A. Mapa Interativo da Pista em Tempo Real
-- Renderização em HTML5 Canvas sobre o traçado oficial, com interpolação por **progresso de arco** — o carro nunca sai da pista e o ruído de GPS desaparece.
-- Bolinhas com a cor da equipe e sigla do piloto (`VER`, `NOR`, `LEC`, `HAM`, `BOR`).
-- Destaque visual quando o piloto abre o DRS ou entra no Pit Lane.
+- Renderização em HTML5 Canvas / SVG do traçado oficial do circuito a partir das coordenadas de telemetria.
+- Bolinhas identificadas com a cor da equipe e sigla do piloto (`VER`, `NOR`, `LEC`, `HAM`, `BOR`).
+- Destaque visual quando o piloto abre a asa móvel (**DRS Ativo**) ou entra no Pit Lane.
 
 ### B. Telemetria "Ghost Car" (Head-to-Head)
-- Seleção de 2 pilotos para comparar **Velocidade, Acelerador, Freio, Marcha e RPM**.
-- Delta de tempo contínuo ao longo da volta, mostrando onde um ganha ou perde.
-- Gráficos em canvas (uPlot) com decimação LTTB — janelas longas sem perda visual.
+- Seleção de 2 pilotos (ex: Verstappen vs Norris) para comparar em tempo real:
+  - Gráfico sincronizado de **Velocidade (km/h)**, **Acelerador (%)**, **Freio**, **Marcha (1-8)** e **RPM**.
+  - Delta de tempo contínuo ao longo da volta para ver exatamente em qual curva um piloto ganha ou perde tempo.
 
 ### C. Central de Estratégia & Janela de Pit Stop (Undercut Predictor)
 - Monitoramento da degradação de pneus (ritmo médio das últimas 5 voltas).
-- Cálculo da **Janela de Box**: posição de retorno considerando perda de pit lane normal vs Safety Car / VSC.
-- A UI **mostra as premissas** (perda estimada, degradação, confiança) — nunca um número solto.
+- Cálculo automático da **Janela de Box**: mostra em qual posição o piloto voltaria à pista caso fizesse um pit stop naquele momento (considerando perda de tempo de pit lane normal vs Safety Car / VSC).
 
 ### D. Engenheiro de Corrida IA & Tradutor de Rádio Ao Vivo
-- **Transcrição e Tradução de Rádios:** ao surgir um áudio em `/team_radio`, o sistema baixa o `.mp3`, transcreve com **faster-whisper** (`distil-small.en`, 1,5–2,5 s em CPU), filtra alucinações com portões de qualidade, traduz para PT-BR com **Gemini 2.5 Flash** e exibe na tela. Dublagem por voz é opcional e fica fora do MVP.
-- **Engenheiro Virtual no Chat:** responde perguntas como *"Quem está virando mais rápido de pneu duro?"* analisando a tabela ao vivo.
+- **Transcrição e Tradução Automática de Rádios:** Quando um novo áudio aparece no endpoint `/team_radio` da OpenF1, o sistema baixa o `.mp3`, transcreve em milissegundos com **Faster-Whisper**, traduz para português com **Gemini** e exibe na tela (com opção de dublagem neural via **Edge-TTS**).
+- **Engenheiro Virtual no Chat/Voz:** O usuário pode perguntar *"Quem está virando mais rápido de pneu duro?"* ou *"Se chover em 5 voltas, quem leva vantagem?"* e o agente responde analisando a tabela ao vivo.
 
 ---
 
-## 4. Stack Tecnológica
+## 4. Stack Tecnológica Recomendada
 
 | Camada | Tecnologia | Função no Projeto | Custo |
 | :--- | :--- | :--- | :--- |
-| **Frontend** | React + Vite + Tailwind CSS | Dashboard estilo Pit Wall em modo escuro de alto contraste | Grátis |
-| **Gráficos & Mapa** | HTML5 Canvas + **uPlot** | Traçado 2D a 60 fps e curvas de telemetria sem engasgos | Grátis |
-| **Backend & Stream** | Python 3.12 · FastAPI + WebSockets + AsyncIO | Ingestão assíncrona e broadcast local a 10 Hz | Grátis |
-| **Dados Tier A** | **OpenF1 API** | Telemetria ao vivo, GPS, pneus e rádios (2023+) | Grátis |
-| **Dados Tier B** | **Jolpica** + **GeoJSON** | Histórico completo e geometria dos circuitos | Grátis |
-| **Áudio & Rádios** | `faster-whisper` | Transcrição dos rádios em inglês | Grátis |
-| **Inteligência** | Gemini 2.5 Flash (`google-genai`) | Tradução de gírias de F1, análise estratégica e chat | Grátis / Tier Free |
-| **Voz** *(fora do MVP)* | **Piper** (local) | Narração do engenheiro em PT-BR | Grátis |
+| **Frontend** | React 19 + Vite + Tailwind CSS | Dashboard estilo Pit Wall em modo escuro de alto contraste | Grátis |
+| **Gráficos & Mapa** | HTML5 Canvas + Recharts / Lightweight Charts | Traçado 2D da pista a 60fps e curvas de telemetria sem engasgos | Grátis |
+| **Backend & Stream** | Python (FastAPI + WebSockets + AsyncIO) | Ingestão assíncrona da OpenF1/SignalR e broadcast local | Grátis |
+| **Dados F1** | `OpenF1 API` + `FastF1` | Telemetria ao vivo, posições GPS, pneus, rádios e replay histórico | Grátis |
+| **Áudio & Rádios** | `faster-whisper` + `edge-tts` | Transcrição dos rádios em inglês e narração do engenheiro em PT-BR | Grátis |
+| **Inteligência** | Gemini 2.5 Flash API (`google-genai`) | Análise estratégica de corrida, tradução de gírias de F1 e chat | Grátis / Tier Free |
 
 ---
 
-## 5. Plano de Execução
+## 5. Plano de Execução (Fases de Viabilização)
 
-O plano detalhado — com fases, critérios de pronto, experimentos de validação e decisões pendentes — vive em **[`PLANO_E_DECISOES.md`](PLANO_E_DECISOES.md)**.
+### Fase 1: Motor de Dados & Simulador de Replay (Backend FastAPI)
+1. Criar o servidor FastAPI com cliente assíncrono (`httpx`) conectado à **OpenF1 API** (`/sessions`, `/drivers`, `/position`, `/intervals`, `/car_data`, `/location`).
+2. Implementar o **Simulador de Replay (Mock/Historical Streamer)**: permite escolher qualquer sessão passada da OpenF1/FastF1 e transmitir via WebSocket local (`ws://localhost:8000/ws/live`) com controle de velocidade (`1x`, `2x`, `5x`). Isso viabiliza testar o app a qualquer hora do dia.
 
-Em resumo, são **7 fases + 1 spike**, ordenadas por risco:
+### Fase 2: Dashboard PitWall & Leaderboard (Frontend React)
+1. Construir a **Timing Tower (Torre de Classificação)** com atualização em tempo real: Posição, Piloto, Equipe, Gap, Intervalo, Pneu atual (ícone S/M/H/I/W + voltas de uso), Última Volta e Setores (`S1`, `S2`, `S3` com cores roxo/verde/amarelo).
+2. Adicionar barra superior de status da pista (Bandeira Verde/Amarela/Vermelha, Safety Car, Temperatura da Pista/Ar, Umidade e Contagem de Voltas).
 
-| Fase | Entrega |
-| :-- | :--- |
-| 0 | Contrato de dados, `Clock`, `TimeSeries`, fixture gravada |
-| 1 | Adapters de replay (OpenF1 Tier A / Jolpica Tier B) + CLI |
-| 2 | Timing Tower + status bar + `fidelity` |
-| 3 | Track Builder (GeoJSON + Procrustes), mapa 2D, comparativo |
-| 4 | Ingestão ao vivo OpenF1 |
-| 5 | Pipeline de rádio (sem voz) |
-| 6 | Estratégia + Engenheiro IA |
-| — | SignalR (spike descartável) |
+### Fase 3: Mapa do Circuito 2D & Gráficos de Telemetria
+1. Criar o componente `TrackMapCanvas.tsx` que desenha o circuito usando os pontos `X, Y` da sessão e interpola suavemente o movimento dos 20 carros na pista.
+2. Criar o painel `TelemetryComparison.tsx` para comparar Velocidade, Acelerador, Freio, Marcha e DRS entre dois pilotos selecionados.
 
-A **Fase 0 não existia** no plano original. Ela é a razão de o resto não precisar de refatoração: sem contrato congelado, live e replay viram dois códigos divergentes.
+### Fase 4: Rádios Traduzidos & Engenheiro de Corrida IA
+1. Criar o pipeline automático para monitorar `/team_radio`, transcrever o áudio original com `faster-whisper` e traduzir o contexto técnico com **Gemini**.
+2. Integrar o painel do **Engenheiro de Corrida IA** com alertas vocais opcionais em português (`edge-tts`) para eventos críticos (Safety Car, Pit Stop de líderes, volta mais rápida e chuva).
 
----
-
-## 6. Convenções e Limites
-
-- **Live e replay são o mesmo código.** Troca-se apenas a implementação do `Clock`.
-- **Fidelidade declarada.** Toda sessão carrega `fidelity.tier` (A ou B). A UI nunca finge que o Tier B tem GPS, compostos ou rádio.
-- **Degradação explícita.** Dados ausentes aparecem como `—` com o motivo, nunca inventados.
-- **Nada bloqueia o broadcast.** Áudio, LLM e download vivem em workers separados, com fila.
-- **Persistência desde o início.** Buffer quente em RAM + Parquet em disco.
-- **Uso pessoal e local.** Sem deploy público e sem redistribuição de áudio de rádio (conteúdo da F1).
+### Fase 8: DeepFilterNet 48kHz, FastF1 SignalR e Spatial Alignment
+1. **DeepFilterNet (48kHz Full-Band)**: Processamento e supressão acústica e neural do ruído de motor V6 (<260Hz) e turbo hiss (>7.5kHz) antes do Whisper (`denoiser.py`).
+2. **FastF1 SignalR Live Client**: Ingestão de telemetria ao vivo oficial direto de `livetiming.formula1.com/signalrcore` (`fastf1_signalr.py`) com descompressão zlib de `Position.z` e `CarData.z`.
+3. **Spatial Telemetry Alignment**: Alinhamento métrico corner-by-corner por distância (metros) com marcadores de curva (`T1`, `T2`...), Delta Speed e Delta Time no uPlot.
