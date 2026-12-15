@@ -33,6 +33,10 @@ from .sources.live_runner import OpenF1LiveRunner
 _CLIENT = TypeAdapter(ClientMsg)
 log = get_logger("server")
 
+WS_HEARTBEAT_INTERVAL = 15.0
+WS_SEND_TIMEOUT = 5.0
+WS_QUEUE_MAXSIZE = 256
+
 _FULL_FX = (
     Path(__file__).resolve().parents[2]
     / "data"
@@ -53,24 +57,34 @@ class Hub:
     def __init__(self, runner: Runner) -> None:
         self.runner = runner
         self.queues: set[asyncio.Queue] = set()
+        self.dropped_frames: int = 0
         self._task: asyncio.Task | None = None
         self._scheduled_radios: set[str] = set()
         self._radio_sem = asyncio.Semaphore(1)
 
-    def subscribe(self) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue(maxsize=256)
+    def subscribe(self, maxsize: int | None = None) -> asyncio.Queue:
+        cap = WS_QUEUE_MAXSIZE if maxsize is None else max(1, maxsize)
+        q: asyncio.Queue = asyncio.Queue(maxsize=cap)
         self.queues.add(q)
         return q
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
         self.queues.discard(q)
 
+    def _publish(self, payload: Any) -> None:
+        """Enfileira payload descartando o frame mais antigo em consumidores lentos."""
+        for q in list(self.queues):
+            if q.full():
+                with contextlib.suppress(asyncio.QueueEmpty):
+                    q.get_nowait()
+                    self.dropped_frames += 1
+            with contextlib.suppress(asyncio.QueueFull):
+                q.put_nowait(payload)
+
     def broadcast_sync(self, msg: Any) -> None:
         """Envia mensagem serializada para todas as filas conectadas."""
         payload = msg.model_dump(mode="json") if hasattr(msg, "model_dump") else msg
-        for q in list(self.queues):
-            if not q.full():
-                q.put_nowait(payload)
+        self._publish(payload)
 
     def switch_runner(self, new_runner: Runner) -> None:
         """Substitui o runner ativo de forma thread-safe e sincroniza clientes."""
@@ -104,11 +118,7 @@ class Hub:
                 # Se for evento de rádio ainda sem transcrição, dispara processamento em background
                 if hasattr(m, "kind") and m.kind == "radio" and hasattr(m, "item") and m.item.state == "transcribing":
                     self._schedule_radio_processing(m.item.n, m.item.url)
-                payload = m.model_dump(mode="json")
-                for q in list(self.queues):
-                    if q.full():
-                        continue
-                    q.put_nowait(payload)
+                self._publish(m.model_dump(mode="json"))
 
             # Emite batimento regular do relógio a 2 Hz como heartbeat
             now_loop = asyncio.get_running_loop().time()
@@ -120,9 +130,7 @@ class Hub:
                     "rate": self.runner.clock.rate,
                     "playing": self.runner.clock.playing,
                 }
-                for q in list(self.queues):
-                    if not q.full():
-                        q.put_nowait(clock_msg)
+                self._publish(clock_msg)
 
     def _schedule_radio_processing(self, driver_number: int, url: str) -> None:
         if url in self._scheduled_radios:
@@ -241,6 +249,7 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         current_runner = hub.runner
         state = current_runner.state()
         state["clients"] = len(hub.queues)
+        state["dropped_frames"] = hub.dropped_frames
         state["sources"] = [s.model_dump() for s in app.state.health.snapshot()]
         state["degraded"] = app.state.health.is_degraded()
         return JSONResponse(state)
@@ -459,50 +468,85 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         q = hub.subscribe()
         log.info("cliente conectado (%d no total)", len(hub.queues))
         sender: asyncio.Task | None = None
+        send_lock = asyncio.Lock()
+
+        async def _safe_send(payload: dict[str, Any]) -> None:
+            async with send_lock:
+                await asyncio.wait_for(ws.send_json(payload), timeout=WS_SEND_TIMEOUT)
+
         try:
             curr = hub.runner
-            await ws.send_json(curr.hello().model_dump(mode="json"))
+            await _safe_send(curr.hello().model_dump(mode="json"))
             for msg in curr.snapshot_messages():
                 # Dispara transcrição de rádios do histórico inicial que ainda estejam pendentes
                 if hasattr(msg, "kind") and msg.kind == "radio" and hasattr(msg, "item") and msg.item.state == "transcribing":
                     hub._schedule_radio_processing(msg.item.n, msg.item.url)
-                await ws.send_json(msg.model_dump(mode="json"))
-            await ws.send_json({"kind": "clock", "t": round(curr.clock.now(), 3),
-                                "rate": curr.clock.rate, "playing": curr.clock.playing})
+                await _safe_send(msg.model_dump(mode="json"))
+            await _safe_send({"kind": "clock", "t": round(curr.clock.now(), 3),
+                              "rate": curr.clock.rate, "playing": curr.clock.playing})
 
             async def _sender() -> None:
                 while True:
                     msg = await q.get()
-                    await ws.send_json(msg)
+                    await _safe_send(msg)
 
             sender = asyncio.create_task(_sender())
             while True:
-                raw = await ws.receive_json()
+                if sender.done():
+                    break
+                try:
+                    raw = await asyncio.wait_for(
+                        ws.receive_json(),
+                        timeout=WS_HEARTBEAT_INTERVAL,
+                    )
+                except asyncio.TimeoutError:
+                    if sender.done():
+                        break
+                    await _safe_send({
+                        "kind": "ping",
+                        "t": round(hub.runner.clock.now(), 3),
+                    })
+                    continue
+
                 curr = hub.runner
+                if isinstance(raw, dict):
+                    kind = raw.get("kind")
+                    if kind == "ping":
+                        pong: dict[str, Any] = {
+                            "kind": "pong",
+                            "t": round(curr.clock.now(), 3),
+                        }
+                        if "ts" in raw:
+                            pong["ts"] = raw["ts"]
+                        await _safe_send(pong)
+                        continue
+                    if kind == "pong":
+                        continue
+
                 try:
                     cmd = _CLIENT.validate_python(raw)
                 except Exception:
                     cmd = None
                 if isinstance(cmd, SubTelemetry):
                     msg = curr.telemetry_window(cmd.drivers, cmd.frm, cmd.to, lap=getattr(cmd, "lap", None))
-                    await ws.send_json(msg.model_dump(mode="json"))
+                    await _safe_send(msg.model_dump(mode="json"))
                     continue
                 if cmd is not None:
                     _handle(curr, raw)
                     if isinstance(cmd, Seek):
                         # o cliente que saltou não pode esperar o próximo tick
                         for msg in curr.snapshot_messages():
-                            await ws.send_json(msg.model_dump(mode="json"))
+                            await _safe_send(msg.model_dump(mode="json"))
                         hub.broadcast_sync({
                             "kind": "clock",
                             "t": round(curr.clock.now(), 3),
                             "rate": curr.clock.rate,
                             "playing": curr.clock.playing,
                         })
-                await ws.send_json({"kind": "clock", "t": round(curr.clock.now(), 3),
-                                    "rate": curr.clock.rate,
-                                    "playing": curr.clock.playing})
-        except WebSocketDisconnect:
+                await _safe_send({"kind": "clock", "t": round(curr.clock.now(), 3),
+                                  "rate": curr.clock.rate,
+                                  "playing": curr.clock.playing})
+        except (WebSocketDisconnect, asyncio.TimeoutError):
             pass
         except Exception:
             pass

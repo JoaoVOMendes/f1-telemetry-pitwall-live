@@ -275,3 +275,83 @@ def test_positions_timeline_endpoint(client):
     assert len(timeline) > 0
     # Verifica que o primeiro frame possui carros carregados
     assert len(timeline[0]["cars"]) >= 1
+
+
+def test_websocket_ping_pong_heartbeat(fixture_path, monkeypatch):
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, "WS_HEARTBEAT_INTERVAL", 0.05)
+    app = create_app(fixture_path, speed=1.0)
+    with TestClient(app) as c:
+        with c.websocket_connect("/ws") as ws:
+            _handshake(ws)
+            ws.send_json({"kind": "pause"})
+            _next_clock(ws)
+
+            ws.send_json({"kind": "ping", "ts": 12345})
+            pong = None
+            for _ in range(20):
+                msg = ws.receive_json()
+                if msg["kind"] == "pong":
+                    pong = msg
+                    break
+            assert pong is not None
+            assert pong["ts"] == 12345
+            assert "t" in pong
+
+            server_ping = None
+            deadline = time.time() + 2.0
+            while time.time() < deadline:
+                msg = ws.receive_json()
+                if msg["kind"] == "ping":
+                    server_ping = msg
+                    break
+            assert server_ping is not None
+            assert "t" in server_ping
+
+            ws.send_json({"kind": "pong"})
+            ws.send_json({"kind": "ping", "ts": 99})
+            for _ in range(20):
+                msg = ws.receive_json()
+                if msg["kind"] == "pong" and msg.get("ts") == 99:
+                    return
+            pytest.fail("conexão não permaneceu saudável após pong")
+
+
+def test_websocket_slow_consumer_drops_stale_frames(fixture_path, monkeypatch):
+    import app.main as main_mod
+
+    monkeypatch.setattr(main_mod, "WS_QUEUE_MAXSIZE", 3)
+    app = create_app(fixture_path, speed=1.0)
+    with TestClient(app) as c:
+        hub = c.app.state.hub
+        slow_q = hub.subscribe(maxsize=2)
+        try:
+            for seq in range(1, 6):
+                hub.broadcast_sync({"kind": "positions", "t": float(seq), "cars": []})
+            assert slow_q.qsize() == 2
+            assert hub.dropped_frames >= 3
+            remaining = [slow_q.get_nowait()["t"], slow_q.get_nowait()["t"]]
+            assert remaining == [4.0, 5.0]
+        finally:
+            hub.unsubscribe(slow_q)
+
+        with c.websocket_connect("/ws") as ws:
+            _handshake(ws)
+            ws.send_json({"kind": "pause"})
+            _next_clock(ws)
+
+            for seq in range(100, 110):
+                hub.broadcast_sync({"kind": "positions", "t": float(seq), "cars": []})
+
+            health = c.get("/health").json()
+            assert health["dropped_frames"] >= 3
+
+            seen_t = []
+            for _ in range(20):
+                msg = ws.receive_json()
+                if msg["kind"] == "positions":
+                    seen_t.append(msg["t"])
+                    if msg["t"] == 109.0:
+                        break
+            assert 109.0 in seen_t
