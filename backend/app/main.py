@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import TypeAdapter
@@ -36,6 +36,11 @@ log = get_logger("server")
 WS_HEARTBEAT_INTERVAL = 15.0
 WS_SEND_TIMEOUT = 5.0
 WS_QUEUE_MAXSIZE = 256
+
+
+def _is_demo_mode() -> bool:
+    """Retorna True quando F1_DEMO_MODE está habilitado via variável de ambiente."""
+    return (os.environ.get("F1_DEMO_MODE") or "").strip().lower() in ("1", "true", "yes", "on")
 
 _FULL_FX = (
     Path(__file__).resolve().parents[2]
@@ -224,6 +229,22 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             log.info("servidor encerrado")
 
     app = FastAPI(title="F1 PitWall Live", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def demo_mode_guard(request: Request, call_next: Any) -> Any:
+        if request.method == "POST" and _is_demo_mode():
+            req_path = request.url.path.rstrip("/")
+            if req_path.startswith("/sessions/switch") or req_path in {"/sessions/load_gp", "/sessions/download"}:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "demo_mode": True,
+                        "error": "Modo demo ativo (read-only): troca, carregamento ou download de sessões estão bloqueados.",
+                    },
+                    status_code=403,
+                )
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -252,6 +273,7 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         state["dropped_frames"] = hub.dropped_frames
         state["sources"] = [s.model_dump() for s in app.state.health.snapshot()]
         state["degraded"] = app.state.health.is_degraded()
+        state["demo_mode"] = _is_demo_mode()
         return JSONResponse(state)
 
     @app.get("/")
