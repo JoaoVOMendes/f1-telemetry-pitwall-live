@@ -293,6 +293,42 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             return JSONResponse({"error": "sem traçado para este circuito"}, status_code=404)
         return JSONResponse(current_runner.track.to_dict())
 
+    @app.get("/telemetry/compare")
+    async def telemetry_compare(
+        drivers: str,
+        lap: int | None = None,
+        frm: float | None = None,
+        to: float | None = None,
+        samples: int = 101,
+    ) -> JSONResponse:
+        """Compara telemetria entre pilotos alinhada por distância normalizada (0.0..1.0) e curva a curva."""
+        from .domain.track import compare_telemetry_by_distance
+
+        try:
+            driver_ids = [int(tok.strip()) for tok in drivers.split(",") if tok.strip()]
+        except ValueError:
+            return JSONResponse({"error": "parâmetro 'drivers' inválido; use inteiros separados por vírgula"}, status_code=400)
+        if not driver_ids:
+            return JSONResponse({"error": "informe ao menos um piloto em 'drivers'"}, status_code=400)
+
+        current_runner = hub.runner
+        t_frm = 0.0 if frm is None else float(frm)
+        if to is not None:
+            t_to = float(to)
+        elif lap is not None:
+            t_to = float(getattr(current_runner, "duration", 0.0) or 3600.0)
+        else:
+            now = float(current_runner.clock.now())
+            t_to = max(now, float(getattr(current_runner, "duration", 0.0) or 60.0))
+
+        tel = current_runner.telemetry_window(driver_ids, t_frm, t_to, lap=lap)
+        comparison = compare_telemetry_by_distance(
+            tel.series,
+            track=current_runner.track,
+            samples=samples,
+        )
+        return JSONResponse({"lap": tel.lap, "frm": tel.frm, "to": tel.to, **comparison})
+
     @app.get("/positions_timeline")
     async def positions_timeline() -> JSONResponse:
         """Timeline completa pré-carregada das posições dos carros para replay 100% liso."""
