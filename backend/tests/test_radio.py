@@ -162,3 +162,90 @@ def test_radio_manager_persistent_sqlite_cache(tmp_path):
         urls = [r[0] for r in rows]
         assert len(urls) <= 2
         assert "https://example.com/ham44.mp3" not in urls
+
+
+def _patch_httpx_client(monkeypatch, *, post_fn=None, get_fn=None):
+    import httpx
+    captured = {}
+
+    class FakeClient:
+        def __init__(self, timeout=None, **kwargs):
+            captured["timeout"] = timeout
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def post(self, url, json=None):
+            captured["url"] = url
+            captured["json"] = json
+            return post_fn(url, json)
+
+        def get(self, *args, **kwargs):
+            if get_fn is None:
+                raise AssertionError("GET online não esperado neste cenário")
+            return get_fn(*args, **kwargs)
+
+    monkeypatch.setattr(httpx, "Client", FakeClient)
+    return captured
+
+
+def test_radio_translator_ollama_env_success(monkeypatch):
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"response": ' "Box nesta volta, confirme os pneus." '}
+    captured = _patch_httpx_client(monkeypatch, post_fn=lambda u, j: resp)
+
+    monkeypatch.setenv("F1_RADIO_OLLAMA_URL", "http://localhost:11434/")
+    monkeypatch.setenv("F1_RADIO_LLM_MODEL", "qwen2.5:3b")
+
+    res = RadioTranslator().translate("Box this lap, confirm tyres.")
+    assert res == "Box nesta volta, confirme os pneus."
+    assert captured["url"] == "http://localhost:11434/api/generate"
+    assert captured["timeout"] == RadioTranslator.DEFAULT_OLLAMA_TIMEOUT
+    assert captured["json"]["model"] == "qwen2.5:3b"
+    assert captured["json"]["stream"] is False
+    assert "Box this lap, confirm tyres." in captured["json"]["prompt"]
+
+
+def test_radio_translator_ollama_chat_endpoint_default_model(monkeypatch):
+    resp = MagicMock(status_code=200)
+    resp.json.return_value = {"message": {"content": "Pise fundo agora!"}}
+    captured = _patch_httpx_client(monkeypatch, post_fn=lambda u, j: resp)
+
+    monkeypatch.setenv("F1_RADIO_OLLAMA_URL", "http://127.0.0.1:11434/api/chat")
+    monkeypatch.delenv("F1_RADIO_LLM_MODEL", raising=False)
+
+    res = RadioTranslator(ollama_timeout=1.5).translate("Push now!")
+    assert res == "Pise fundo agora!"
+    assert captured["url"] == "http://127.0.0.1:11434/api/chat"
+    assert captured["timeout"] == 1.5
+    assert captured["json"]["model"] == RadioTranslator.DEFAULT_OLLAMA_MODEL
+    assert captured["json"]["messages"][0]["role"] == "user"
+
+
+def test_radio_translator_ollama_timeout_and_error_fallback(monkeypatch):
+    import httpx
+
+    monkeypatch.setenv("F1_RADIO_OLLAMA_URL", "http://localhost:11434")
+    _patch_httpx_client(monkeypatch, post_fn=MagicMock(side_effect=httpx.TimeoutException("timeout")))
+    translator = RadioTranslator()
+    assert translator.translate("Box box, push now") == "box, box, pise fundo agora"
+    assert translator.translate("Stay out, stay out") is None
+
+    err_resp = MagicMock(status_code=503)
+    _patch_httpx_client(monkeypatch, post_fn=lambda u, j: err_resp)
+    assert translator.translate("Yellow flag ahead") == "bandeira amarela ahead"
+
+
+def test_radio_translator_without_ollama_url_offline(monkeypatch):
+    import httpx
+
+    monkeypatch.delenv("F1_RADIO_OLLAMA_URL", raising=False)
+    _patch_httpx_client(
+        monkeypatch,
+        post_fn=MagicMock(side_effect=AssertionError("Ollama não deve ser chamado")),
+        get_fn=MagicMock(side_effect=httpx.ConnectError("offline")),
+    )
+    assert RadioTranslator().translate("Box box, check") == "box, box, conferido"
