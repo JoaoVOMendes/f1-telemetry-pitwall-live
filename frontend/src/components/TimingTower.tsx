@@ -1,3 +1,4 @@
+import { useI18n } from "../i18n";
 import type { Driver, TowerRow } from "../types";
 
 const SECTOR_COLOR: Record<string, string> = {
@@ -16,9 +17,9 @@ const TYRE_COLOR: Record<string, string> = {
   W: "var(--color-cyan)",
 };
 
-function fmtGap(v: number | null): string {
+function fmtGap(v: number | null, leaderLabel: string): string {
   if (v === null) return "—";
-  if (v === 0) return "LÍDER";
+  if (v === 0) return leaderLabel;
   return `+${v.toFixed(3)}`;
 }
 
@@ -30,6 +31,7 @@ interface Props {
 }
 
 export function TimingTower({ rows, roster, selectedDrivers = [null, null], onSelectDriver }: Props) {
+  const { m } = useI18n();
   const byNumber = new Map(roster.map((d) => [d.number, d]));
   const [driverA, driverB] = selectedDrivers;
 
@@ -40,18 +42,18 @@ export function TimingTower({ rows, roster, selectedDrivers = [null, null], onSe
           TIMING TOWER
         </h2>
         <span className="text-[10px]" style={{ color: "var(--color-dim)" }}>
-          {rows.length} carros
+          {rows.length} {m.cars}
         </span>
       </div>
 
       <div className="grid grid-cols-[24px_44px_1fr_52px_28px_24px] gap-x-1 px-3 pb-1 text-[10px] font-semibold"
            style={{ color: "var(--color-dim)" }}>
         <span>P</span>
-        <span>PILOTO</span>
+        <span>{m.colDriver}</span>
         <span>GAP</span>
-        <span className="text-right">PNEU</span>
-        <span className="text-right">V</span>
-        <span className="text-right">ÚLT</span>
+        <span className="text-right">{m.colTyre}</span>
+        <span className="text-right">{m.colSectors}</span>
+        <span className="text-right">{m.colLast}</span>
       </div>
 
       <div className="min-h-0 flex-1 overflow-auto">
@@ -66,7 +68,7 @@ export function TimingTower({ rows, roster, selectedDrivers = [null, null], onSe
             <div
               key={r.n}
               onClick={() => onSelectDriver?.(r.n)}
-              title={onSelectDriver ? `Clique para comparar telemetria (#${r.n} ${r.code})` : undefined}
+              title={onSelectDriver ? `${m.compareDriverPrefix} (#${r.n} ${r.code})` : undefined}
               className={`grid grid-cols-[24px_44px_1fr_52px_28px_24px] items-center gap-x-1 px-3 py-0.5 text-[12px] leading-tight transition-colors ${
                 onSelectDriver ? "cursor-pointer hover:bg-[#1a2130]" : ""
               } ${isSelected ? (isA ? "bg-[#3671c6]/15 font-semibold" : "bg-[#ff8000]/15 font-semibold") : ""}`}
@@ -85,7 +87,7 @@ export function TimingTower({ rows, roster, selectedDrivers = [null, null], onSe
                 {r.code}
               </span>
               <span className="num truncate text-[11px]" style={{ color: "var(--color-muted)" }}>
-                {fmtGap(r.gap_leader)}
+                {fmtGap(r.gap_leader, m.leader)}
               </span>
               <span className="flex items-center justify-end gap-1">
                 <span className="num text-[10px]" style={{ color: "var(--color-dim)" }}>
@@ -116,7 +118,7 @@ export function TimingTower({ rows, roster, selectedDrivers = [null, null], onSe
         })}
         {rows.length === 0 && (
           <div className="px-3 py-6 text-center text-[11px]" style={{ color: "var(--color-dim)" }}>
-            aguardando dados da torre…
+            {m.awaitingTiming}
           </div>
         )}
       </div>

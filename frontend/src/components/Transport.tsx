@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import { clamp, fmtClock, pct } from "../lib/format";
 import type { Span } from "../types";
 
@@ -22,6 +23,7 @@ interface Props {
  * servidor continua correndo e sobrescreveria o dedo no meio do gesto.
  */
 export function Transport({ t, playing, rate, span, onPlay, onPause, onSeek, onRate }: Props) {
+  const { m } = useI18n();
   const [draft, setDraft] = useState<number | null>(null);
   const [displayT, setDisplayT] = useState<number>(t);
   const syncRef = useRef({ t, at: performance.now(), playing, rate, span });
@@ -129,9 +131,9 @@ export function Transport({ t, playing, rate, span, onPlay, onPause, onSeek, onR
         type="button"
         onClick={toggle}
         disabled={disabled}
-        title={playing ? "Pausar (espaço)" : "Reproduzir (espaço)"}
+        title={playing ? m.pauseShortcut : m.playShortcut}
         className="btn-play"
-        aria-label={playing ? "Pausar" : "Reproduzir"}
+        aria-label={playing ? m.pause : m.play}
       >
         {playing ? "❚❚" : "▶"}
       </button>
@@ -152,7 +154,7 @@ export function Transport({ t, playing, rate, span, onPlay, onPause, onSeek, onR
           step={step}
           value={value}
           disabled={disabled}
-          aria-label="Posição na sessão"
+          aria-label={m.sessionPosition}
           onPointerDown={handlePointerDown}
           onPointerUp={handlePointerUp}
           onChange={handleChange}
