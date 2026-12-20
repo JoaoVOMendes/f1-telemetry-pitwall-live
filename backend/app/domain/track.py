@@ -233,21 +233,11 @@ def _get_field(item: Any, key: str, default: Any = None) -> Any:
     return item.get(key, default) if isinstance(item, dict) else getattr(item, key, default)
 
 
-def compare_telemetry_by_distance(
+def _extract_series_sources(
     series_list: Sequence[Any],
-    track: Track | None = None,
-    samples: int = 101,
-) -> dict[str, Any]:
-    """Alinha séries de múltiplos pilotos em 0.0..1.0 e calcula deltas por curva."""
-    n_pts = max(2, min(1000, int(samples)))
-    p_grid = np.linspace(0.0, 1.0, n_pts)
-    p_list = [round(float(x), 4) for x in p_grid]
-    length_m = track.length_m if track is not None else None
-
-    aligned: list[dict[str, Any]] = []
+    length_m: float | None = None,
+) -> list[tuple[int, np.ndarray, dict[str, Sequence[float]]]]:
     sources: list[tuple[int, np.ndarray, dict[str, Sequence[float]]]] = []
-    ref_t_rel: list[float] | None = None
-
     for item in series_list:
         drv = _get_field(item, "n")
         if drv is None:
@@ -266,9 +256,81 @@ def compare_telemetry_by_distance(
             vals = _get_field(item, ch) or []
             if len(vals) == p_src.size:
                 channels[ch] = vals
+        sources.append((int(drv), p_src, channels))
+    return sources
 
+
+def compute_sector_splits(
+    series_list: Sequence[Any],
+    track: Track | None = None,
+    length_m: float | None = None,
+    _sources: Sequence[tuple[int, np.ndarray, dict[str, Sequence[float]]]] | None = None,
+) -> list[dict[str, Any]]:
+    """Calcula velocidade média e delta_t por setor normalizado (0..1/3..2/3..1)."""
+    len_m = length_m if length_m is not None else (track.length_m if track is not None else None)
+    sources = list(_sources) if _sources is not None else _extract_series_sources(series_list, length_m=len_m)
+    if not sources:
+        return []
+
+    bounds = ((0.0, 1.0 / 3.0), (1.0 / 3.0, 2.0 / 3.0), (2.0 / 3.0, 1.0))
+    sectors: list[dict[str, Any]] = []
+    for idx, (p0, p1) in enumerate(bounds, start=1):
+        spd_grid = np.linspace(p0, p1, 25)
+        drv_map: dict[str, dict[str, float]] = {}
+        ref_sec_t: float | None = None
+        candidates: list[tuple[int, float, float]] = []
+
+        for drv, p_src, channels in sources:
+            metrics: dict[str, float] = {}
+            if "speed" in channels:
+                spd_interp = interpolate_telemetry(p_src, {"speed": channels["speed"]}, grid=spd_grid)
+                avg_spd = round(float(np.mean(spd_interp["speed"])), 2)
+                metrics["avg_speed"] = avg_spd
+            if "t" in channels:
+                p_arr = np.asarray(p_src, dtype=float)
+                order = np.argsort(p_arr)
+                t_arr = np.asarray(channels["t"], dtype=float)[order]
+                t_bounds = np.interp([p0, p1], p_arr[order], t_arr)
+                sec_t = float(t_bounds[1] - t_bounds[0])
+                if ref_sec_t is None:
+                    ref_sec_t = sec_t
+                metrics["time_s"] = round(sec_t, 3)
+                metrics["delta_t"] = round(sec_t - ref_sec_t, 3)
+                candidates.append((drv, sec_t, -metrics.get("avg_speed", 0.0)))
+            elif "avg_speed" in metrics:
+                candidates.append((drv, -metrics["avg_speed"], 0.0))
+            drv_map[str(drv)] = metrics
+
+        fastest = min(candidates, key=lambda item: (item[1], item[2]))[0] if candidates else None
+        sectors.append({
+            "sector": idx,
+            "name": f"S{idx}",
+            "p_start": round(p0, 4),
+            "p_end": round(p1, 4),
+            "drivers": drv_map,
+            "fastest_driver": fastest,
+        })
+    return sectors
+
+
+def compare_telemetry_by_distance(
+    series_list: Sequence[Any],
+    track: Track | None = None,
+    samples: int = 101,
+) -> dict[str, Any]:
+    """Alinha séries de múltiplos pilotos em 0.0..1.0 e calcula deltas por curva."""
+    n_pts = max(2, min(1000, int(samples)))
+    p_grid = np.linspace(0.0, 1.0, n_pts)
+    p_list = [round(float(x), 4) for x in p_grid]
+    length_m = track.length_m if track is not None else None
+
+    aligned: list[dict[str, Any]] = []
+    sources = _extract_series_sources(series_list, length_m=length_m)
+    ref_t_rel: list[float] | None = None
+
+    for drv, p_src, channels in sources:
         interp = interpolate_telemetry(p_src, channels, grid=p_grid)
-        entry: dict[str, Any] = {"n": int(drv), "p": interp["p"]}
+        entry: dict[str, Any] = {"n": drv, "p": interp["p"]}
         for ch in ("speed", "throttle", "brake", "gear"):
             if ch in interp:
                 entry[ch] = interp[ch]
@@ -279,7 +341,6 @@ def compare_telemetry_by_distance(
                 ref_t_rel = t_rel
             entry["delta_t"] = [round(a - b, 3) for a, b in zip(t_rel, ref_t_rel)]
         aligned.append(entry)
-        sources.append((int(drv), p_src, channels))
 
     corners: list[dict[str, Any]] = []
     if track is not None and track.turns and sources:
@@ -320,4 +381,5 @@ def compare_telemetry_by_distance(
         "p": p_list,
         "series": aligned,
         "corners": corners,
+        "sectors": compute_sector_splits(series_list, track=track, _sources=sources),
     }

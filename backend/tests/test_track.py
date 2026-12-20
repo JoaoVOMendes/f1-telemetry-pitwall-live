@@ -9,6 +9,7 @@ import pytest
 from app.domain.track import (
     Track,
     compare_telemetry_by_distance,
+    compute_sector_splits,
     fit_similarity,
     interpolate_telemetry,
     lonlat_to_m,
@@ -193,3 +194,40 @@ def test_telemetry_compare_route(tmp_path):
         assert [s["n"] for s in body["series"]] == [1, 16]
         assert len(body["corners"]) == 1
         assert body["corners"][0]["fastest_driver"] == 1
+        assert len(body["sectors"]) == 3
+
+
+def test_compute_sector_splits_and_compare_integration(track):
+    s1 = {
+        "n": 1,
+        "d": [0.0, 200.0, 400.0],
+        "t": [0.0, 5.0, 10.0],
+        "speed": [200.0, 120.0, 280.0],
+    }
+    s2 = {
+        "n": 16,
+        "d": [0.0, 200.0, 400.0],
+        "t": [0.0, 5.4, 10.6],
+        "speed": [190.0, 140.0, 260.0],
+    }
+
+    assert compute_sector_splits([]) == []
+
+    sectors = compute_sector_splits([s1, s2], track=track)
+    assert len(sectors) == 3
+    assert [s["name"] for s in sectors] == ["S1", "S2", "S3"]
+    assert sectors[0]["p_start"] == pytest.approx(0.0)
+    assert sectors[0]["p_end"] == pytest.approx(0.3333, abs=1e-4)
+    assert sectors[2]["p_end"] == pytest.approx(1.0)
+    assert sectors[0]["fastest_driver"] == 1
+    assert sectors[0]["drivers"]["1"]["delta_t"] == pytest.approx(0.0)
+    assert sectors[0]["drivers"]["16"]["delta_t"] == pytest.approx(0.267, abs=1e-3)
+    assert sectors[1]["drivers"]["16"]["delta_t"] == pytest.approx(0.200, abs=1e-3)
+    assert sectors[2]["drivers"]["16"]["delta_t"] == pytest.approx(0.133, abs=1e-3)
+    assert sectors[0]["drivers"]["1"]["avg_speed"] == pytest.approx(173.33, abs=0.01)
+    assert sectors[2]["drivers"]["1"]["avg_speed"] > sectors[2]["drivers"]["16"]["avg_speed"]
+
+    compared = compare_telemetry_by_distance([s1, s2], track=track, samples=5)
+    assert compared["sectors"] == sectors
+    total_delta = sum(sec["drivers"]["16"]["delta_t"] for sec in compared["sectors"])
+    assert total_delta == pytest.approx(compared["series"][1]["delta_t"][-1], abs=1e-2)
