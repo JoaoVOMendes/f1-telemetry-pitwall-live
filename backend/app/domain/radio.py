@@ -483,3 +483,36 @@ class RadioManager:
             self._save_to_disk(item)
 
         return item
+
+    def list_history(self, limit: int = 50, driver_number: int | None = None) -> list[dict[str, Any]]:
+        """Retorna histórico recente de rádios (memória + SQLite), mais recentes primeiro."""
+        if limit <= 0:
+            return []
+        results: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        for item in self.history:
+            if driver_number is not None and item.get("n") != driver_number:
+                continue
+            if url := item.get("url"):
+                seen_urls.add(url)
+            results.append(dict(item))
+            if len(results) >= limit:
+                return results
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                where = "WHERE driver_number = ? " if driver_number is not None else ""
+                params: tuple[Any, ...] = (driver_number, limit + len(seen_urls)) if driver_number is not None else (limit + len(seen_urls),)
+                rows = conn.execute(
+                    f"SELECT url, driver_number, text, translation, state FROM radio_transcripts {where}ORDER BY last_accessed DESC LIMIT ?",
+                    params,
+                ).fetchall()
+                for url, drv, text, translation, state in rows:
+                    if url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    results.append({"n": drv, "url": url, "text": text, "translation": translation, "state": state})
+                    if len(results) >= limit:
+                        break
+        except Exception as e:
+            logger.warning("Erro ao listar histórico SQLite de rádio: %s", e)
+        return results

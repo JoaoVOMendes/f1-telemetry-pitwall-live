@@ -249,3 +249,34 @@ def test_radio_translator_without_ollama_url_offline(monkeypatch):
         get_fn=MagicMock(side_effect=httpx.ConnectError("offline")),
     )
     assert RadioTranslator().translate("Box box, check") == "box, box, conferido"
+
+
+def test_radio_manager_list_history_filters_and_persists(tmp_path):
+    from app.domain.radio import RadioManager, RadioTranscriptResult
+
+    mock_transcriber = MagicMock()
+    mock_transcriber.transcribe.side_effect = [
+        RadioTranscriptResult("First msg", "en", -0.2, 0.01, 1.5, True),
+        RadioTranscriptResult("Second msg", "en", -0.2, 0.01, 1.5, True),
+        RadioTranscriptResult("Third msg", "en", -0.2, 0.01, 1.5, True),
+    ]
+    mgr = RadioManager(
+        cache_dir=tmp_path,
+        transcriber=mock_transcriber,
+        translator=MagicMock(translate=MagicMock(side_effect=["Um", "Dois", "Três"])),
+        downloader=MagicMock(return_value=b"fake_mp3_data"),
+    )
+    mgr.process_radio(16, "https://example.com/1.mp3")
+    mgr.process_radio(1, "https://example.com/2.mp3")
+    mgr.process_radio(16, "https://example.com/3.mp3")
+
+    assert mgr.list_history(limit=0) == []
+    assert [i["url"] for i in mgr.list_history(limit=10)] == [
+        "https://example.com/3.mp3", "https://example.com/2.mp3", "https://example.com/1.mp3",
+    ]
+    assert len(mgr.list_history(limit=2)) == 2
+    only_16 = mgr.list_history(limit=10, driver_number=16)
+    assert [(i["n"], i["text"]) for i in only_16] == [(16, "Third msg"), (16, "First msg")]
+
+    reloaded = RadioManager(cache_dir=tmp_path).list_history(limit=10, driver_number=1)
+    assert len(reloaded) == 1 and reloaded[0]["url"] == "https://example.com/2.mp3" and reloaded[0]["translation"] == "Dois"

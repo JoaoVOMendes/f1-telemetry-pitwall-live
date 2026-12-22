@@ -407,3 +407,29 @@ def test_demo_mode_false_allows_session_switch(client, monkeypatch):
     res = client.post("/sessions/switch_signalr?circuit=Interlagos")
     assert res.status_code == 200
     assert res.json()["ok"] is True
+
+
+def test_radio_history_endpoint_and_demo_mode(fixture_path, tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from app.domain.radio import RadioManager, RadioTranscriptResult
+
+    monkeypatch.setenv("F1_DEMO_MODE", "true")
+    app = create_app(fixture_path, speed=1.0)
+    mgr = RadioManager(
+        cache_dir=tmp_path / "radio_cache",
+        transcriber=MagicMock(transcribe=MagicMock(return_value=RadioTranscriptResult("Box now", "en", -0.2, 0.01, 1.2, True))),
+        translator=MagicMock(translate=MagicMock(return_value="Box agora")),
+        downloader=MagicMock(return_value=b"mp3"),
+    )
+    app.state.hub.runner.radio_mgr = mgr
+
+    with TestClient(app) as c:
+        empty = c.get("/radio/history")
+        assert empty.status_code == 200 and empty.json()["items"] == []
+        mgr.process_radio(16, "https://example.com/lec.mp3")
+        mgr.process_radio(1, "https://example.com/ver.mp3")
+        res = c.get("/radio/history?driver_number=16&limit=5")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["count"] == 1 and body["driver_number"] == 16
+        assert body["items"][0]["n"] == 16 and body["items"][0]["translation"] == "Box agora"

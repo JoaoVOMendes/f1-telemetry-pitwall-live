@@ -265,6 +265,13 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             return JSONResponse({"error": "Falha na síntese"}, status_code=500)
         return FileResponse(path, media_type="audio/mpeg")
 
+    @app.get("/radio/history")
+    async def radio_history(limit: int = 50, driver_number: int | None = None) -> JSONResponse:
+        """Retorna histórico recente de rádios transcritos/traduzidos (read-only)."""
+        radio_mgr = getattr(hub.runner, "radio_mgr", None)
+        items = radio_mgr.list_history(limit=limit, driver_number=driver_number) if radio_mgr is not None else []
+        return JSONResponse({"items": items, "count": len(items), "driver_number": driver_number, "limit": limit})
+
     @app.get("/health")
     async def health() -> JSONResponse:
         current_runner = hub.runner
