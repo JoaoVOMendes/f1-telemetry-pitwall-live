@@ -14,6 +14,7 @@ from app.domain.track import (
     interpolate_telemetry,
     lonlat_to_m,
     normalize_lap_distance,
+    summarize_telemetry_zones,
 )
 
 SQUARE = [(0, 0), (100, 0), (100, 100), (0, 100)]
@@ -231,3 +232,38 @@ def test_compute_sector_splits_and_compare_integration(track):
     assert compared["sectors"] == sectors
     total_delta = sum(sec["drivers"]["16"]["delta_t"] for sec in compared["sectors"])
     assert total_delta == pytest.approx(compared["series"][1]["delta_t"][-1], abs=1e-2)
+
+
+def test_summarize_telemetry_zones_and_compare_integration(track):
+    assert summarize_telemetry_zones([]) == {}
+
+    s1 = {
+        "n": 1,
+        "d": [0.0, 100.0, 200.0, 300.0, 400.0],
+        "t": [0.0, 2.0, 4.0, 6.0, 8.0],
+        "speed": [100.0, 200.0, 250.0, 300.0, 320.0],
+        "throttle": [0.0, 95.0, 100.0, 100.0, 90.0],
+        "brake": [100.0, 0.0, 0.0, 0.0, 10.0],
+    }
+    s2 = {
+        "n": 16,
+        "d": [0.0, 100.0, 200.0, 300.0, 400.0],
+        "t": [0.0, 2.1, 4.2, 6.3, 8.4],
+        "speed": [120.0, 180.0, 240.0, 280.0, 290.0],
+        "throttle": [100.0, 100.0, 50.0, 80.0, 100.0],
+        "brake": [0.0, 0.0, 50.0, 0.0, 0.0],
+    }
+
+    summary = summarize_telemetry_zones([s1, s2])
+    assert summary["1"]["full_throttle_ratio"] == pytest.approx(0.6)
+    assert summary["1"]["braking_ratio"] == pytest.approx(0.4)
+    assert summary["1"]["max_speed"] == pytest.approx(320.0)
+    assert summary["1"]["p95_speed"] == pytest.approx(316.0)
+
+    assert summary["16"]["full_throttle_ratio"] == pytest.approx(0.6)
+    assert summary["16"]["braking_ratio"] == pytest.approx(0.2)
+    assert summary["16"]["max_speed"] == pytest.approx(290.0)
+    assert summary["16"]["p95_speed"] == pytest.approx(288.0)
+
+    compared = compare_telemetry_by_distance([s1, s2], track=track, samples=5)
+    assert compared["zone_summary"] == summary

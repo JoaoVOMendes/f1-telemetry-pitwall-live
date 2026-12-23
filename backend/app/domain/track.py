@@ -313,6 +313,44 @@ def compute_sector_splits(
     return sectors
 
 
+def summarize_telemetry_zones(
+    series_list: Sequence[Any],
+    _sources: Sequence[tuple[int, np.ndarray, dict[str, Sequence[float]]]] | None = None,
+) -> dict[str, dict[str, float]]:
+    """Resumo por piloto: fração em pé cravado (>=95), frenagem (>0), vmax e P95."""
+    if _sources is not None:
+        items = [(drv, chs) for drv, _p_src, chs in _sources]
+    else:
+        items = []
+        for item in series_list:
+            drv = _get_field(item, "n")
+            if drv is None:
+                continue
+            chs: dict[str, Sequence[float]] = {}
+            for ch in ("speed", "throttle", "brake"):
+                vals = _get_field(item, ch)
+                if vals:
+                    chs[ch] = vals
+            if chs:
+                items.append((int(drv), chs))
+
+    summary: dict[str, dict[str, float]] = {}
+    for drv, channels in items:
+        metrics: dict[str, float] = {}
+        if "throttle" in channels and len(channels["throttle"]) > 0:
+            thr = np.asarray(channels["throttle"], dtype=float)
+            metrics["full_throttle_ratio"] = round(float(np.mean(thr >= 95.0)), 4)
+        if "brake" in channels and len(channels["brake"]) > 0:
+            brk = np.asarray(channels["brake"], dtype=float)
+            metrics["braking_ratio"] = round(float(np.mean(brk > 0.0)), 4)
+        if "speed" in channels and len(channels["speed"]) > 0:
+            spd = np.asarray(channels["speed"], dtype=float)
+            metrics["max_speed"] = round(float(np.max(spd)), 2)
+            metrics["p95_speed"] = round(float(np.percentile(spd, 95)), 2)
+        summary[str(drv)] = metrics
+    return summary
+
+
 def compare_telemetry_by_distance(
     series_list: Sequence[Any],
     track: Track | None = None,
@@ -382,4 +420,5 @@ def compare_telemetry_by_distance(
         "series": aligned,
         "corners": corners,
         "sectors": compute_sector_splits(series_list, track=track, _sources=sources),
+        "zone_summary": summarize_telemetry_zones(series_list, _sources=sources),
     }
