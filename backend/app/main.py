@@ -17,7 +17,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import TypeAdapter
@@ -36,6 +36,11 @@ log = get_logger("server")
 WS_HEARTBEAT_INTERVAL = 15.0
 WS_SEND_TIMEOUT = 5.0
 WS_QUEUE_MAXSIZE = 256
+
+
+def _is_demo_mode() -> bool:
+    """Retorna True quando F1_DEMO_MODE está habilitado via variável de ambiente."""
+    return (os.environ.get("F1_DEMO_MODE") or "").strip().lower() in ("1", "true", "yes", "on")
 
 _FULL_FX = (
     Path(__file__).resolve().parents[2]
@@ -224,6 +229,22 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             log.info("servidor encerrado")
 
     app = FastAPI(title="F1 PitWall Live", version="0.1.0", lifespan=lifespan)
+
+    @app.middleware("http")
+    async def demo_mode_guard(request: Request, call_next: Any) -> Any:
+        if request.method == "POST" and _is_demo_mode():
+            req_path = request.url.path.rstrip("/")
+            if req_path.startswith("/sessions/switch") or req_path in {"/sessions/load_gp", "/sessions/download"}:
+                return JSONResponse(
+                    {
+                        "ok": False,
+                        "demo_mode": True,
+                        "error": "Modo demo ativo (read-only): troca, carregamento ou download de sessões estão bloqueados.",
+                    },
+                    status_code=403,
+                )
+        return await call_next(request)
+
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -244,6 +265,13 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
             return JSONResponse({"error": "Falha na síntese"}, status_code=500)
         return FileResponse(path, media_type="audio/mpeg")
 
+    @app.get("/radio/history")
+    async def radio_history(limit: int = 50, driver_number: int | None = None) -> JSONResponse:
+        """Retorna histórico recente de rádios transcritos/traduzidos (read-only)."""
+        radio_mgr = getattr(hub.runner, "radio_mgr", None)
+        items = radio_mgr.list_history(limit=limit, driver_number=driver_number) if radio_mgr is not None else []
+        return JSONResponse({"items": items, "count": len(items), "driver_number": driver_number, "limit": limit})
+
     @app.get("/health")
     async def health() -> JSONResponse:
         current_runner = hub.runner
@@ -252,6 +280,7 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         state["dropped_frames"] = hub.dropped_frames
         state["sources"] = [s.model_dump() for s in app.state.health.snapshot()]
         state["degraded"] = app.state.health.is_degraded()
+        state["demo_mode"] = _is_demo_mode()
         return JSONResponse(state)
 
     @app.get("/")
@@ -270,6 +299,42 @@ def create_app(fixture_path: str | Path | None = None, speed: float = 1.0) -> Fa
         if current_runner.track is None:
             return JSONResponse({"error": "sem traçado para este circuito"}, status_code=404)
         return JSONResponse(current_runner.track.to_dict())
+
+    @app.get("/telemetry/compare")
+    async def telemetry_compare(
+        drivers: str,
+        lap: int | None = None,
+        frm: float | None = None,
+        to: float | None = None,
+        samples: int = 101,
+    ) -> JSONResponse:
+        """Compara telemetria entre pilotos alinhada por distância normalizada (0.0..1.0) e curva a curva."""
+        from .domain.track import compare_telemetry_by_distance
+
+        try:
+            driver_ids = [int(tok.strip()) for tok in drivers.split(",") if tok.strip()]
+        except ValueError:
+            return JSONResponse({"error": "parâmetro 'drivers' inválido; use inteiros separados por vírgula"}, status_code=400)
+        if not driver_ids:
+            return JSONResponse({"error": "informe ao menos um piloto em 'drivers'"}, status_code=400)
+
+        current_runner = hub.runner
+        t_frm = 0.0 if frm is None else float(frm)
+        if to is not None:
+            t_to = float(to)
+        elif lap is not None:
+            t_to = float(getattr(current_runner, "duration", 0.0) or 3600.0)
+        else:
+            now = float(current_runner.clock.now())
+            t_to = max(now, float(getattr(current_runner, "duration", 0.0) or 60.0))
+
+        tel = current_runner.telemetry_window(driver_ids, t_frm, t_to, lap=lap)
+        comparison = compare_telemetry_by_distance(
+            tel.series,
+            track=current_runner.track,
+            samples=samples,
+        )
+        return JSONResponse({"lap": tel.lap, "frm": tel.frm, "to": tel.to, **comparison})
 
     @app.get("/positions_timeline")
     async def positions_timeline() -> JSONResponse:

@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import os
 import sqlite3
 import threading
 import time
@@ -139,6 +140,9 @@ class RadioTranscriber:
 class RadioTranslator:
     """Traduz mensagens técnicas de F1 para Português (PT-BR)."""
 
+    DEFAULT_OLLAMA_MODEL = "llama3.2"
+    DEFAULT_OLLAMA_TIMEOUT = 2.5
+
     # Termos técnicos que não devem ser traduzidos literalmente ou que têm jargão específico
     PATTERNS: list[tuple[str, str]] = [
         (r"\bbox\s+box\b", "box, box"),
@@ -168,28 +172,96 @@ class RadioTranslator:
         (r"\btires\b", "pneus"),
     ]
 
-    def __init__(self, llm_func: Callable[[str], str] | None = None) -> None:
+    def __init__(
+        self,
+        llm_func: Callable[[str], str] | None = None,
+        ollama_url: str | None = None,
+        llm_model: str | None = None,
+        ollama_timeout: float = DEFAULT_OLLAMA_TIMEOUT,
+    ) -> None:
         self.llm_func = llm_func
+        self.ollama_url = ollama_url
+        self.llm_model = llm_model
+        self.ollama_timeout = max(0.1, float(ollama_timeout))
 
-    def translate(self, english_text: str) -> str:
-        """Traduz mensagem técnica usando LLM se disponível, serviço rápido online ou regras heurísticas."""
+    def _build_prompt(self, english_text: str) -> str:
+        return (
+            "Você é o engenheiro de corrida de F1. Traduza o seguinte rádio de equipe "
+            "do inglês para o português brasileiro de forma técnica, direta e natural, "
+            f"mantendo termos como box, delta, pneus, DRS:\n\n\"{english_text}\""
+        )
+
+    def _apply_patterns(self, text: str) -> str:
+        import re
+        out = text
+        for pat, rep in self.PATTERNS:
+            out = re.sub(pat, rep, out, flags=re.IGNORECASE)
+        return out
+
+    def _fallback_rules(self, english_text: str) -> str | None:
+        t = self._apply_patterns(english_text)
+        # Se o texto permaneceu idêntico ao inglês e não temos tradução válida, retorna None para não exibir tag falsa
+        if t.strip().lower() == english_text.strip().lower():
+            return None
+        return t
+
+    def _resolve_ollama_config(self) -> tuple[str | None, str]:
+        raw_url = self.ollama_url if self.ollama_url is not None else os.getenv("F1_RADIO_OLLAMA_URL", "")
+        url = raw_url.strip() or None
+        raw_model = self.llm_model if self.llm_model is not None else os.getenv("F1_RADIO_LLM_MODEL", "")
+        model = raw_model.strip() or self.DEFAULT_OLLAMA_MODEL
+        return url, model
+
+    def _translate_ollama(self, english_text: str, url: str, model: str) -> str | None:
+        import httpx
+
+        base = url.rstrip("/")
+        is_chat = base.endswith("/api/chat")
+        endpoint = base if (is_chat or base.endswith("/api/generate")) else f"{base}/api/generate"
+        prompt = self._build_prompt(english_text)
+        payload: dict[str, Any] = (
+            {"model": model, "messages": [{"role": "user", "content": prompt}], "stream": False}
+            if is_chat
+            else {"model": model, "prompt": prompt, "stream": False}
+        )
+        with httpx.Client(timeout=self.ollama_timeout) as client:
+            r = client.post(endpoint, json=payload)
+            if r.status_code == 200:
+                data = r.json()
+                if isinstance(data, dict):
+                    raw = (data.get("message") or {}).get("content") if is_chat else data.get("response")
+                    if raw is None and not is_chat:
+                        raw = (data.get("message") or {}).get("content")
+                    if isinstance(raw, str):
+                        cleaned = raw.strip().strip('"')
+                        if cleaned:
+                            return cleaned
+        return None
+
+    def translate(self, english_text: str) -> str | None:
+        """Traduz mensagem técnica usando LLM/Ollama se disponível, serviço rápido online ou regras heurísticas."""
         if not english_text or not english_text.strip():
             return ""
 
         if self.llm_func:
             try:
-                prompt = (
-                    "Você é o engenheiro de corrida de F1. Traduza o seguinte rádio de equipe "
-                    "do inglês para o português brasileiro de forma técnica, direta e natural, "
-                    f"mantendo termos como box, delta, pneus, DRS:\n\n\"{english_text}\""
-                )
-                return self.llm_func(prompt).strip().strip('"')
+                return self.llm_func(self._build_prompt(english_text)).strip().strip('"')
             except Exception as e:
                 logger.warning("Falha na tradução LLM, fallback para tradutor: %s", e)
 
+        ollama_url, llm_model = self._resolve_ollama_config()
+        if ollama_url:
+            try:
+                translated = self._translate_ollama(english_text, ollama_url, llm_model)
+                if translated:
+                    return translated
+            except Exception as e:
+                logger.warning("Falha na tradução Ollama (%s), fallback offline: %s", llm_model, e)
+            return self._fallback_rules(english_text)
+
         # 1. Tradução online direta via Google Translate API
         try:
-            import httpx, re
+            import httpx
             url = f"https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=pt&dt=t&q={httpx.URL('', params={'q': english_text}).params['q']}"
             with httpx.Client(timeout=4.0) as client:
                 r = client.get(url, headers={"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"})
@@ -198,23 +270,12 @@ class RadioTranslator:
                     if isinstance(res, list) and len(res) > 0 and isinstance(res[0], list):
                         translated = "".join(part[0] for part in res[0] if isinstance(part, list) and len(part) > 0 and part[0])
                         if translated:
-                            for pat, rep in self.PATTERNS:
-                                translated = re.sub(pat, rep, translated, flags=re.IGNORECASE)
-                            return translated.strip()
+                            return self._apply_patterns(translated).strip()
         except Exception as e:
             logger.debug("Falha na tradução gtx: %s", e)
 
         # 2. Fallback baseado em regras e jargões caso esteja offline
-        import re
-        t = english_text
-        for pat, rep in self.PATTERNS:
-            t = re.sub(pat, rep, t, flags=re.IGNORECASE)
-
-        # Se o texto permaneceu idêntico ao inglês e não temos tradução válida, retorna None para não exibir tag falsa
-        if t.strip().lower() == english_text.strip().lower():
-            return None
-
-        return t
+        return self._fallback_rules(english_text)
 
 
 class RadioManager:
@@ -422,3 +483,36 @@ class RadioManager:
             self._save_to_disk(item)
 
         return item
+
+    def list_history(self, limit: int = 50, driver_number: int | None = None) -> list[dict[str, Any]]:
+        """Retorna histórico recente de rádios (memória + SQLite), mais recentes primeiro."""
+        if limit <= 0:
+            return []
+        results: list[dict[str, Any]] = []
+        seen_urls: set[str] = set()
+        for item in self.history:
+            if driver_number is not None and item.get("n") != driver_number:
+                continue
+            if url := item.get("url"):
+                seen_urls.add(url)
+            results.append(dict(item))
+            if len(results) >= limit:
+                return results
+        try:
+            with sqlite3.connect(self.db_path) as conn:
+                where = "WHERE driver_number = ? " if driver_number is not None else ""
+                params: tuple[Any, ...] = (driver_number, limit + len(seen_urls)) if driver_number is not None else (limit + len(seen_urls),)
+                rows = conn.execute(
+                    f"SELECT url, driver_number, text, translation, state FROM radio_transcripts {where}ORDER BY last_accessed DESC LIMIT ?",
+                    params,
+                ).fetchall()
+                for url, drv, text, translation, state in rows:
+                    if url in seen_urls:
+                        continue
+                    seen_urls.add(url)
+                    results.append({"n": drv, "url": url, "text": text, "translation": translation, "state": state})
+                    if len(results) >= limit:
+                        break
+        except Exception as e:
+            logger.warning("Erro ao listar histórico SQLite de rádio: %s", e)
+        return results

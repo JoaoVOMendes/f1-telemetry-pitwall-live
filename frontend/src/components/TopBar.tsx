@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useI18n } from "../i18n";
 import { fmtClock } from "../lib/format";
 import type { Driver, Fidelity, SessionMeta, Weather } from "../types";
 import type { Status } from "../ws/useSession";
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export function TopBar({ session, fidelity, roster, weather, t, playing, rate, status, onOpenSelector }: Props) {
+  const { lang, setLang, m } = useI18n();
   const [displayT, setDisplayT] = useState<number>(t);
   const syncRef = useRef({ t, at: performance.now(), playing, rate });
 
@@ -61,51 +63,61 @@ export function TopBar({ session, fidelity, roster, weather, t, playing, rate, s
             style={{ background: STATUS_COLOR[status] }}
           />
           <span className="text-[11px] font-semibold tracking-wide" style={{ color: STATUS_COLOR[status] }}>
-            {status.toUpperCase()}
+            {m.status[status]}
           </span>
         </div>
 
         <div className="min-w-0 flex items-center gap-3">
           <div>
             <div className="truncate text-lg font-bold leading-tight">
-              {session ? `${session.circuit} · ${session.year}` : "carregando sessão…"}
+              {session ? `${session.circuit} · ${session.year}` : m.loadingSession}
             </div>
             <div className="text-[11px]" style={{ color: "var(--color-muted)" }}>
-              {session ? session.session_name : "—"} · {roster.length} pilotos
+              {session ? session.session_name : "—"} · {roster.length} {m.drivers}
             </div>
           </div>
           {onOpenSelector && (
             <button
               onClick={onOpenSelector}
               className="text-[11px] px-2 py-1 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-semibold border border-zinc-700 transition-colors"
-              title="Selecionar corrida ou replay"
+              title={m.switchGpTitle}
             >
-              🏁 Trocar GP
+              🏁 {m.switchGp}
             </button>
           )}
         </div>
 
         <div className="flex items-center gap-5">
-          <Metric label="TEMPO" value={fmtClock(displayT)} mono />
-          <Metric label="VELOCIDADE" value={`${rate}×`} mono />
-          <Metric label="ESTADO" value={playing ? "PLAY" : "PAUSE"} />
+          <Metric label={m.timeLabel} value={fmtClock(displayT)} mono />
+          <Metric label={m.speedLabel} value={`${rate}×`} mono />
+          <Metric label={m.stateLabel} value={playing ? "PLAY" : "PAUSE"} />
         </div>
       </div>
 
-      {/* Direita: Widget de Clima */}
+      {/* Direita: Widget de Clima + Idioma */}
       <div className="flex items-center gap-3">
         <WeatherWidget weather={weather} />
 
         {fidelity && (
           <div className="rounded-md border px-3 py-1" style={{ borderColor: "var(--color-line)" }}>
             <div className="text-[10px] font-semibold" style={{ color: "var(--color-cyan)" }}>
-              TIER {fidelity.tier} · SETORES {fidelity.sectors.toUpperCase()}
+              TIER {fidelity.tier} · {m.sectorsLabel} {fidelity.sectors.toUpperCase()}
             </div>
             <div className="text-[10px]" style={{ color: "var(--color-dim)" }}>
-              telemetria {fidelity.telemetry_hz} Hz · rádio {fidelity.radio ? "sim" : "não"}
+              {m.telemetryLabel} {fidelity.telemetry_hz} Hz · {m.radioLabel} {fidelity.radio ? m.yes : m.no}
             </div>
           </div>
         )}
+
+        <button
+          type="button"
+          onClick={() => setLang(lang === "pt-BR" ? "en" : "pt-BR")}
+          title={m.langToggleTitle}
+          aria-label={m.langToggleTitle}
+          className="rounded border border-zinc-700 bg-zinc-800/90 px-2 py-1 text-[10px] font-bold tracking-wider text-zinc-200 hover:bg-zinc-700 transition-colors cursor-pointer"
+        >
+          {lang === "pt-BR" ? "PT" : "EN"}
+        </button>
       </div>
     </header>
   );

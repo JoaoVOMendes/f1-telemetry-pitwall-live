@@ -355,3 +355,81 @@ def test_websocket_slow_consumer_drops_stale_frames(fixture_path, monkeypatch):
                     if msg["t"] == 109.0:
                         break
             assert 109.0 in seen_t
+
+
+def test_health_reports_demo_mode_flag(fixture_path, monkeypatch):
+    monkeypatch.delenv("F1_DEMO_MODE", raising=False)
+    app = create_app(fixture_path, speed=1.0)
+    with TestClient(app) as c:
+        body = c.get("/health").json()
+        assert body["demo_mode"] is False
+
+        monkeypatch.setenv("F1_DEMO_MODE", "false")
+        assert c.get("/health").json()["demo_mode"] is False
+
+        monkeypatch.setenv("F1_DEMO_MODE", "true")
+        assert c.get("/health").json()["demo_mode"] is True
+
+
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "/sessions/switch?fixture_id=mexico2026_full",
+        "/sessions/switch_signalr?circuit=Interlagos",
+        "/sessions/switch_live?session_key=9472",
+        "/sessions/load_gp?circuit=Monza&year=2026&round_num=1",
+        "/sessions/download?session_key=9472",
+    ],
+)
+def test_demo_mode_blocks_mutating_session_endpoints(fixture_path, monkeypatch, endpoint):
+    monkeypatch.setenv("F1_DEMO_MODE", "true")
+    app = create_app(fixture_path, speed=1.0)
+    with TestClient(app) as c:
+        res = c.post(endpoint)
+        assert res.status_code == 403
+        data = res.json()
+        assert data["ok"] is False
+        assert data["demo_mode"] is True
+        assert isinstance(data["error"], str) and len(data["error"]) > 0
+
+        # Endpoints de leitura permanecem acessíveis em modo demo
+        assert c.get("/health").status_code == 200
+        assert c.get("/sessions").status_code == 200
+
+
+def test_demo_mode_false_allows_session_switch(client, monkeypatch):
+    from unittest.mock import MagicMock
+
+    monkeypatch.setenv("F1_DEMO_MODE", "false")
+    mock_client = MagicMock()
+    monkeypatch.setattr("app.sources.fastf1_signalr.FastF1SignalRClient", lambda **kwargs: mock_client)
+
+    res = client.post("/sessions/switch_signalr?circuit=Interlagos")
+    assert res.status_code == 200
+    assert res.json()["ok"] is True
+
+
+def test_radio_history_endpoint_and_demo_mode(fixture_path, tmp_path, monkeypatch):
+    from unittest.mock import MagicMock
+    from app.domain.radio import RadioManager, RadioTranscriptResult
+
+    monkeypatch.setenv("F1_DEMO_MODE", "true")
+    app = create_app(fixture_path, speed=1.0)
+    mgr = RadioManager(
+        cache_dir=tmp_path / "radio_cache",
+        transcriber=MagicMock(transcribe=MagicMock(return_value=RadioTranscriptResult("Box now", "en", -0.2, 0.01, 1.2, True))),
+        translator=MagicMock(translate=MagicMock(return_value="Box agora")),
+        downloader=MagicMock(return_value=b"mp3"),
+    )
+    app.state.hub.runner.radio_mgr = mgr
+
+    with TestClient(app) as c:
+        empty = c.get("/radio/history")
+        assert empty.status_code == 200 and empty.json()["items"] == []
+        mgr.process_radio(16, "https://example.com/lec.mp3")
+        mgr.process_radio(1, "https://example.com/ver.mp3")
+        res = c.get("/radio/history?driver_number=16&limit=5")
+        assert res.status_code == 200
+        body = res.json()
+        assert body["count"] == 1 and body["driver_number"] == 16
+        assert body["items"][0]["n"] == 16 and body["items"][0]["translation"] == "Box agora"
